@@ -411,6 +411,11 @@ async function nueva(navegador, viewport, mas = {}) {
       const anda = () => pasa(() => /^Marcha [1-9]/.test(document.querySelector('#mj-lee').textContent) && Number(document.querySelector('#mj-lee').textContent.match(/(\d+) km/)[1]) >= 15);
       await entra();
       await p.keyboard.down('KeyW');
+      const cuenta = await pasa(() => /^[123]$/.test(document.querySelector('#mj-cuenta').textContent) && document.querySelector('#mj-gas').textContent === '100 %', 15000);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-cuenta.png') });
+      afirmar(cuenta && (await kmh()) === 0, 'Manejar: antes de salir cuenta tres, dos, uno: el motor acelera y el carro espera');
+      await p.keyboard.press('KeyR');
+      afirmar(await pasa(() => document.querySelector('#mj-cuenta').hidden, 8000), 'y con R se sale ya');
       afirmar(await anda(), `Manejar: con W el motor enciende, mete primera y mueve el carro (${await kmh()} km/h)`);
       afirmar((await pico(p)) > 0.01, 'y suena');
       await p.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -423,6 +428,14 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.keyboard.up('KeyA');
       // Al soltar, la ayuda endereza el carro hacia el otro lado antes de dejar quieto el volante: son unos veinticinco cuadros.
       afirmar(tapado && (await pasa(() => document.querySelector('#mj-tapado').hidden, 45000)), 'con el volante muy girado, la marcha y la velocidad salen aparte, y se van al enderezarlo');
+      // Andando un rato, queda solo lo que se lee manejando.
+      await p.keyboard.down('KeyW');
+      const despeja = await pasa(() => document.querySelector('#mj').classList.contains('solo') && getComputedStyle(document.querySelector('#mj-cab')).opacity === '0' && getComputedStyle(document.querySelector('#mj-tiempo')).opacity === '1', 60000);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-solo.png') });
+      await p.mouse.move(300, 200);
+      await p.mouse.move(340, 220);
+      afirmar(despeja && (await pasa(() => !document.querySelector('#mj').classList.contains('solo'), 5000)), 'andando, los botones se esconden solos y queda el tiempo; con el ratón vuelven');
+      await p.keyboard.up('KeyW');
       await p.keyboard.press('KeyB');
       await p.keyboard.press('KeyB');
       afirmar(await pasa(() => !document.querySelector('#mj-mini').hidden && document.querySelector('[data-k=motor]').getAttribute('aria-pressed') === 'true', 5000), 'B pasa por «Sin carrocería» hasta «Motor», con sus relojes aparte');

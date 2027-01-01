@@ -5,7 +5,7 @@
 .manejando #tm-lienzo { cursor: default; }
 #mj {
   --claro: color-mix(in srgb, var(--hud-ink) 55%, transparent); --tenue: color-mix(in srgb, var(--hud-ink) 18%, transparent);
-  --orilla: 12px; --vol-w: 300px; --vol-h: 190px; --ped-w: 128px; --ped-h: 232px; --fre-w: 112px; --fre-h: 168px; --bot-w: 96px; --bot-h: 76px; --hueco: 12px;
+  --orilla: 12px; --vol-w: 300px; --vol-h: 190px; --ped-w: 112px; --ped-h: 200px; --fre-w: 100px; --fre-h: 150px; --bot-w: 96px; --bot-h: 76px; --hueco: 12px;
   position: absolute; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   font: 400 calc(15px * var(--escala-texto))/1.35 var(--font-body); color: var(--hud-ink); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
 }
@@ -27,6 +27,16 @@
 .mj-tiempo { position: absolute; top: 68px; left: 12px; padding: 6px 14px 8px; display: grid; font-variant-numeric: tabular-nums; }
 .mj-tiempo b { font: 600 26px/30px var(--font-data); } .mj-tiempo span { font: 600 15px/20px var(--font-data); color: var(--hud-muted); }
 .mj-tiempo span.gana { color: var(--accent); }
+/* Lo que trabaja en este momento, junto al tiempo. */
+.mj-avisos { position: absolute; left: calc(100% + 8px); top: 0; display: flex; gap: 6px; }
+.mj-avisos span.mj-v { padding: 5px 10px; font: 600 15px/20px var(--font-body); white-space: nowrap; color: var(--on-accent); background: var(--accent); border-radius: var(--radius-m); } .mj-avisos span.mj-v.r { color: var(--hud-ink); background: var(--piece-thruster); }
+.mj-avisos [hidden] { display: none; }
+.mj-cuenta { position: absolute; left: 50%; top: 20%; transform: translateX(-50%); min-width: 150px; padding: 0 20px; border: 0; background: none; cursor: pointer; font: 700 130px/140px var(--font-data); color: var(--hud-ink); text-shadow: 0 0 24px var(--pieza-color-negro), 0 0 4px var(--pieza-color-negro); }
+.mj-cuenta[hidden] { display: none; }
+/* Andando solo queda lo que se lee manejando: el tiempo, los avisos, y la velocidad y la marcha en sus relojes. */
+#mj.solo > :is(.mj-cab, .mj-pies, .mj-teclas) { opacity: 0; pointer-events: none; }
+/* Los controles de tocar se quedan, más tenues: lo que se aprieta se sigue viendo lleno. */
+#mj.dedos.solo > :is(.mj-volante, .mj-c, .mj-pedales) { opacity: 0.55; }
 #mj:not(.con-nitro) .mj-solo-nitro, #mj:not(.manual) .mj-solo-manual { display: none !important; }
 .mj-dice { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, 92%); padding: 8px 8px 8px 16px; display: flex; gap: 12px; align-items: center; font-weight: 600; }
 .mj-dice span { padding: 4px 8px 4px 0; }

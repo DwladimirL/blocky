@@ -5,12 +5,14 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
 import type { Vista } from '../desmayo';
+import type { EnFantasma } from '../fantasma';
 import type { Pista } from '../pista';
 import { Pupila } from '../pupila';
 import { Volante } from '../volante';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
+import { CarroFantasma } from './fantasma';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
 import { PARABRISAS, Parabrisas } from './parabrisas';
 import { Parpados } from './parpados';
@@ -59,6 +61,9 @@ const OBTURADOR_S = 1 / 95;
 /** Cuánto se mueve el sol o el volante, en radianes, para volver a dibujar las sombras de adentro; y cada cuántos turnos, aunque nada se mueva. */
 const SOMBRA = { solRad: 0.0035, giroRad: 0.012, cada: 20 } as const;
 const CAMPO = { quieto: 58, rapido: 69, porG: 1.6 };
+/** En pantallas casi cuadradas, como un iPad, las orillas cortan los espejos: ahí se ve desde más atrás en el asiento, en metros, en vez de abrir el campo, que aleja la pista. */
+const ATRAS_M = 0.12;
+const atrasM = (aspecto: number): number => ATRAS_M * Math.min(1, Math.max(0, (1.58 - aspecto) / 0.13)) * Math.min(1, Math.max(0, (aspecto - 0.5) / 0.2));
 /** Dónde queda el motor en el carro, y lo más que puede ocupar: los muy grandes se encogen para caber. */
 const MOTOR = { z: 1.43, bajo: 0.2, ancho: 0.84, alto: 0.72, largo: 0.92, escala: 0.122 } as const;
 
@@ -112,6 +117,8 @@ export interface CuadroManejo {
   enfoque: number;
   /** «Moriste»: lo que se le va la vista; `null` si está despierto. */
   desmayo?: Vista | null;
+  /** Por dónde va el carro de la mejor vuelta, y a cuántos metros está la raya; `null`, no se ve. */
+  fantasma?: (EnFantasma & { raya: number }) | null;
 }
 
 export class Dibujo {
@@ -121,6 +128,7 @@ export class Dibujo {
   private readonly M: Materiales;
   private readonly chasis: Chasis;
   private readonly rastro: Rastro;
+  private readonly fantasma: CarroFantasma;
   private readonly sitioMotor = new THREE.Group();
   private readonly escena = new THREE.Scene();
   private readonly sol = new THREE.DirectionalLight('#ffe6c2', 4.2);
@@ -175,6 +183,7 @@ export class Dibujo {
     this.cabeza = new Cabeza(pista);
     this.rastro = new Rastro(mundo);
     mundo.escena.add(this.rastro.grupo);
+    this.fantasma = new CarroFantasma(mundo, pista, getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || 'gold');
     const { escena, sol, foco } = this;
     escena.environment = mundo.entorno;
     sol.castShadow = true;
@@ -287,7 +296,7 @@ export class Dibujo {
       ojo.rotation.set(-0.06 - c.baja, Math.PI + c.mira * 0.5, c.ladea);
     } else {
       const sin = d.modo === 'desnuda';
-      ojo.position.set(OJO.x + c.x, OJO.y + c.y + (sin ? 0.075 : 0), OJO.z + c.z);
+      ojo.position.set(OJO.x + c.x, OJO.y + c.y + (sin ? 0.075 : 0), OJO.z + c.z - atrasM(this.medida.x / this.medida.y));
       ojo.rotation.set((sin ? -0.17 : -0.1) - c.baja, Math.PI + c.mira, c.ladea);
     }
     ojo.updateMatrix();
@@ -371,6 +380,7 @@ export class Dibujo {
     dentro.updateMatrixWorld(true);
     carroV.setFromMatrixPosition(marco);
     this.mirar(dt, d);
+    this.fantasma.cuadro(d.fantasma ?? null, d.fantasma?.raya ?? 0, carroV);
 
     // — El mundo —
     r.autoClear = true;
@@ -482,6 +492,7 @@ export class Dibujo {
     this.cabina.soltar();
     this.chasis.soltar();
     this.rastro.soltar();
+    this.fantasma.soltar();
     this.final.dispose();
     this.vistazo.soltar();
     this.parpados.soltar();

@@ -54,7 +54,7 @@ export interface EstadoCamino {
   /** «Moriste»: lo lejos que se oye todo, de 0 a 1, y lo que toca sonar en este aviso. Con `muere`, el golpe suena entero aunque la carrocería esté en 0. */
   lejos?: number;
   muere?: boolean;
-  suena?: 'hueso' | 'titulo' | null;
+  suena?: 'hueso' | 'titulo' | 'cuenta' | 'ya' | null;
 }
 
 export const CAMINO_QUIETO: EstadoCamino = { camara: 'atras', sM: 0, xM: 0, velMs: 0, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, ladoG: 0, motor: 1, llantas: 1, lugar: 1 };
@@ -200,6 +200,7 @@ export class SonidoCamino {
     if (e.choque) this.golpes.pega(e.choque.fuerza, e.choque.lado);
     if (e.suena === 'hueso') this.golpes.cruje();
     else if (e.suena === 'titulo') this.golpes.anuncia();
+    else if (e.suena) this.golpes.pita(e.suena === 'ya');
   }
 
   /** Entra el motor y sale lo que se oye, sobre las mismas muestras. */
