@@ -70,6 +70,7 @@
 #mj-nitro { right: var(--orilla); bottom: calc(var(--orilla) + var(--ped-h) + 14px); width: var(--ped-w); overflow: hidden; font: 700 18px/22px var(--font-display); touch-action: none; }
 #mj-nitro i { position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--accent) 45%, transparent); transform-origin: left; transform: scaleX(var(--v, 1)); }
 #mj-nitro small { font: 600 14px/18px var(--font-data); font-variant-numeric: tabular-nums; } #mj-nitro.trabaja { background: var(--accent); color: var(--on-accent); }
+#mj-mano { right: calc(var(--orilla) + var(--ped-w) + var(--hueco) + var(--fre-w) + var(--hueco)); bottom: var(--orilla); font: 600 16px/20px var(--font-body); touch-action: none; }
 #mj-baja { left: var(--orilla); bottom: calc(var(--orilla) + var(--vol-h) + 22px); }
 #mj-sube { right: calc(var(--orilla) + var(--ped-w) + var(--hueco) + (var(--fre-w) - var(--bot-w)) / 2); bottom: calc(var(--orilla) + var(--fre-h) + 14px); }
 
@@ -116,6 +117,7 @@
 }
 @media (max-width: 480px) {
   #mj, #mj.dedos { --vol-w: 184px; --vol-h: 117px; }
+  #mj-mano { bottom: calc(var(--orilla) + var(--fre-h) + 14px); font-size: 14px; line-height: 17px; }
   .mj-tiempo { top: 228px; }
   #mj .mj-mini, #mj.dedos .mj-mini { inset: 122px auto auto 50%; transform: translateX(-50%); } .mj-teclas { display: none; }
 }

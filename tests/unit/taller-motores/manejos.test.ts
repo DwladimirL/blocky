@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { EntradaManejar, TECLAS_MANEJAR, type ModoManejo } from '../../../src/entrada/manejar';
 import { AJUSTES_NORMALES, leerManejar } from '../../../src/taller-motores/manejar/ajustes';
-import { CarroEnPista } from '../../../src/taller-motores/manejar/carro';
+import { CarroEnPista, type ClaveAyuda } from '../../../src/taller-motores/manejar/carro';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente } from '../../../src/taller-motores/manejar/modos';
 import { Pista, type PuntoPista } from '../../../src/taller-motores/manejar/pista';
 import { Marcha } from '../../../src/taller-motores/marcha';
@@ -47,13 +47,102 @@ function maneja(id: string, modo: ModoManejo, kmh: number, marcha: number, seg: 
     antes = ahora;
     e.leer(DT, siente(k));
     acomodar(k, e);
-    k.gas = m.velMs < kmh / 3.6 ? 0.45 : 0.1;
+    k.freno = e.freno;
+    k.gas = e.freno > 0 || cuales(t).includes('nada') ? 0 : m.velMs < kmh / 3.6 ? 0.45 : 0.1;
     k.pideVolante = e.volante;
     k.avanzar(DT);
     m.sacarSucesos();
     mira(k, t);
   }
 }
+
+/** Frena desde 100 km/h con una tecla, derecho: metros hasta parar, segundos con el antibloqueo pulsando y lo más que trabó las de atrás. */
+function frena(id: string, tecla: string) {
+  let [metros, abs, traba, para] = [0, 0, 0, false];
+  maneja(id, 'piloto', 100, 3, 7, () => [tecla], (k) => {
+    para ||= k.rapidezMs < 0.3;
+    if (para) return;
+    metros += k.rapidezMs * DT;
+    abs += k.abs ? DT : 0;
+    traba = Math.max(traba, k.traba);
+  });
+  return { metros, abs, traba, para };
+}
+/** Gira, jala el freno de mano `jalaS` segundos, suelta todo y corrige con las teclas cuando ve la cola pasar de 6°, con 0,2 s de retraso. */
+function jala(id: string, modo: ModoManejo, kmh: number, jalaS: number, ayuda: ClaveAyuda = 'normal') {
+  const colas: number[] = [];
+  let [lado, trompo] = [0, false];
+  const cuales = (t: number) => {
+    if (t < 0.3) return ['nada'];
+    if (t < 0.5) return ['nada', 'KeyA'];
+    if (t < 0.5 + jalaS) return ['nada', 'KeyA', 'Space'];
+    const ve = colas[colas.length - 24] ?? 0;
+    return Math.abs(ve) < 6 ? ['nada'] : ['nada', Math.sign(ve) === lado ? 'KeyD' : 'KeyA'];
+  };
+  maneja(id, modo, kmh, 3, 4.5, cuales, (k, t) => {
+    k.ayuda = ayuda;
+    const g = (k.derrape * 180) / Math.PI;
+    colas.push(g);
+    if (!lado && t > 0.5 && Math.abs(g) > 4) lado = Math.sign(g);
+    trompo ||= k.trompo;
+  });
+  return { cola: Math.max(...colas.map(Math.abs)), queda: Math.max(...colas.slice(-60).map(Math.abs)), trompo };
+}
+
+describe('los frenos', () => {
+  it('S y flecha abajo reducen; el espacio es el freno duro y el de mano', () => {
+    expect([TECLAS_MANEJAR.KeyS, TECLAS_MANEJAR.ArrowDown, TECLAS_MANEJAR.Space]).toEqual(['freno', 'freno', 'mano']);
+  });
+
+  it.each([['v8-cruzado', 37.2], ['v8-biturbo', 32.9], ['v8-chico', 39.4]] as const)('%s desde 100 km/h: la S para sin que pulse el antibloqueo; el espacio, derecho, en los %f m de siempre', (id, antesM) => {
+    const s = frena(id, 'KeyS');
+    expect(s.para).toBe(true);
+    expect(s.abs).toBe(0);
+    expect(s.metros).toBeGreaterThan(60);
+    expect(s.metros).toBeLessThan(85);
+    const duro = frena(id, 'Space');
+    expect(duro.traba).toBe(0);
+    expect(duro.abs).toBeGreaterThan(1);
+    expect(Math.abs(duro.metros - antesM)).toBeLessThan(1);
+  });
+
+  it.each(TRES)('%s: girando a 60 y 80 km/h, el espacio suelta la cola, y con ayuda normal se salva', (id) => {
+    for (const kmh of [60, 80])
+      for (const modo of ORDEN_MANEJOS) {
+        const d = jala(id, modo, kmh, 0.8);
+        expect(d.cola).toBeGreaterThan(15);
+        expect(d.cola).toBeLessThan(45);
+        expect(d.trompo).toBe(false);
+        expect(d.queda).toBeLessThan(5);
+      }
+    // Sin ayudas, jalarlo de más acaba en trompo.
+    expect(jala(id, 'directo', 80, 0.8, 'apagado').trompo).toBe(true);
+  });
+
+  it('al soltarlo, la cola vuelve a agarrar de a poco; a 180 km/h, con ayuda, no traba', () => {
+    let [suelta, libre] = [0, 0];
+    maneja('v8-cruzado', 'directo', 60, 2, 2, (t) => (t < 0.3 ? ['nada', 'KeyA'] : t < 0.7 ? ['nada', 'KeyA', 'Space'] : ['nada', 'KeyA']), (k, t) => {
+      k.ayuda = 'apagado';
+      if (t < 0.7) suelta = k.traba;
+      else if (!libre && k.traba === 0) libre = t - 0.7;
+    });
+    expect(suelta).toBe(1);
+    expect(libre).toBeCloseTo(0.3, 1);
+    let traba = 0;
+    maneja('v8-cruzado', 'directo', 180, 5, 0.8, () => ['nada', 'KeyA', 'Space'], (k) => (traba = Math.max(traba, k.traba)));
+    expect(traba).toBe(0);
+  });
+
+  it('el botón de la pantalla hace lo mismo que el espacio, y al levantar el dedo todo vuelve a 0', () => {
+    const e = new EntradaManejar(() => {}, () => {}, 'dedos', () => []);
+    e.tocarMano(true);
+    for (let t = 0; t < 0.5; t += DT) e.leer(DT);
+    expect([e.mano, e.freno]).toEqual([1, 1]);
+    e.tocarMano(false);
+    for (let t = 0; t < 0.5; t += DT) e.leer(DT);
+    expect([e.mano, e.freno]).toEqual([0, 0]);
+  });
+});
 
 describe('el empuje', () => {
   it.each([['v8-cruzado', 4.65], ['v8-biturbo', 4], ['v8-chico', 4.6]] as const)('%s a fondo: subir de marcha no deja hueco, y llega a 100 km/h en menos de %f s', (id, tope) => {
@@ -140,7 +229,7 @@ describe('los modos de manejo', () => {
       e.conectar(v as unknown as Window);
       v.dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyW' }));
       let t = 0;
-      for (; e.gas < 1 && t < 2; t += 0.005) e.leer(0.005, { kmh: 80, ladoG, direccion: 1 });
+      for (; e.gas < 1 && t < 2; t += 0.005) e.leer(0.005, { kmh: 80, ladoG, direccion: 1, frenaG: 1 });
       return t;
     };
     expect(tarda('directo', 1)).toBeCloseTo(0.17, 1);
@@ -151,16 +240,16 @@ describe('los modos de manejo', () => {
   it('con los dedos o con un mando, los dos modos son el mismo', () => {
     for (const medio of ['dedos', 'mando'] as const) {
       const { k } = carro('v8-cruzado', 100, 3);
-      acomodar(k, { modo: 'piloto', medio });
+      acomodar(k, { modo: 'piloto', medio, mano: 0, volante: 0 });
       expect([k.dobla, k.manos]).toEqual([null, 1]);
     }
     const { k } = carro('v8-cruzado', 100, 3);
     const libre = k.alcanzaRad();
-    acomodar(k, { modo: 'piloto', medio: 'teclas' });
+    acomodar(k, { modo: 'piloto', medio: 'teclas', mano: 0, volante: 0 });
     expect(k.alcanzaRad()).toBeLessThan(libre);
     // Quien quita las ayudas quiere el volante entero.
     k.ayuda = 'apagado';
-    acomodar(k, { modo: 'piloto', medio: 'teclas' });
+    acomodar(k, { modo: 'piloto', medio: 'teclas', mano: 0, volante: 0 });
     expect(k.dobla).toBeNull();
   });
 
