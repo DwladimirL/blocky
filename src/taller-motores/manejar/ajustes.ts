@@ -13,6 +13,10 @@ export interface AjustesManejar {
   manejo: ModoManejo;
   /** En «Manual», cuánto gira el volante con lo mismo de ratón, de 0,25 a 3: 1 es lo normal. */
   raton: number;
+  /** Con un mando, cuánto responden la palanca y los gatillos del gas y del freno, de 0,25 a 2: 1 es lo normal. */
+  palanca: number;
+  gasMando: number;
+  frenoMando: number;
   /** `suya`: la que trae el motor armado en «Ruedas». */
   llanta: 'suya' | ClaveLlanta;
   /** En qué carro va el motor; `suyo`: el que le toca por su peso y sus ruedas. */
@@ -40,7 +44,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -59,6 +63,9 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
   return {
     manejo: uno(v.manejo, ORDEN_MANEJOS, n.manejo),
     raton: fuerte(v.raton, n.raton, 0.25, 3),
+    palanca: fuerte(v.palanca, n.palanca, 0.25),
+    gasMando: fuerte(v.gasMando, n.gasMando, 0.25),
+    frenoMando: fuerte(v.frenoMando, n.frenoMando, 0.25),
     llanta: uno(v.llanta, ['suya', ...(Object.keys(LLANTAS) as ClaveLlanta[])], n.llanta),
     carro: uno(v.carro, ['suyo', ...(Object.keys(CARROS) as ClaveCarro[])], n.carro),
     ayuda: uno(v.ayuda, Object.keys(AYUDAS) as ClaveAyuda[], n.ayuda),

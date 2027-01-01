@@ -86,14 +86,14 @@ describe('el motor vivo, solo', () => {
     v.encenderYa();
     for (let t = 0; t < 0.5; t += 0.005) v.llevar(0.005, 2000, SIN_CARGA);
     expect(v.esfuerzo!.uso).toBeLessThan(0.6);
-    // Por debajo de 1 no se castiga; por encima, sí; y las cifras dicen lo mismo que el uso.
+    // El límite que se dice es el del panel; el castigo empieza, como mucho, un 2 % más arriba. Por debajo de 1 no se castiga, y las cifras dicen lo mismo que el uso.
     let antes = 0;
     for (let rpm = 3000; v.estado === 'encendido' && rpm < c.rpmCorte * 2; rpm += 20) {
       for (let i = 0; i < 4; i++) v.llevar(0.005, rpm, { ...SIN_CARGA, gas: 1 });
       if (v.estado !== 'encendido') break;
       const { uso, cifras } = v.esfuerzo!;
       if (uso < 0.999) expect(v.dano).toBeLessThanOrEqual(antes);
-      if (uso > 1.001) expect(v.dano).toBeGreaterThan(antes);
+      if (uso > 1.021) expect(v.dano).toBeGreaterThan(antes);
       if (cifras) expect(cifras.valor / cifras.limite).toBeCloseTo(uso, 10);
       antes = v.dano;
     }
@@ -102,6 +102,7 @@ describe('el motor vivo, solo', () => {
     const fin = v.esfuerzo!;
     expect(fin.uso).toBeGreaterThan(1);
     expect(fin.cifras).toMatchObject({ que: 'vueltas', unidad: 'rpm' });
+    expect(Math.round(fin.cifras!.limite)).toBe(Math.round(v.resultado.rpmAguanta));
     v.llevar(0.01, 1000, SIN_CARGA);
     expect(v.esfuerzo).toBe(fin);
   });

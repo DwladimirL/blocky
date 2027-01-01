@@ -5,7 +5,7 @@ import type { CambioForma } from '../../catalogo/parametricas/forma';
 import { PASO_LIBRE_M, PASO_PUNTO_M } from '../../catalogo/parametricas/esculpido';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { CambioStat } from '../../contratos/stats';
-import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
+import type { GomaRueda, GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { Escena } from '../../render/escena';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
@@ -333,6 +333,7 @@ export abstract class TallerBase {
       anclarAlBanco: (si) => this.anclarAlBanco(si),
       previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
       aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
+      ponerGoma: (goma, todas) => this.ponerGoma(goma, todas),
       previsualizarAjuste: (campo, valor) => this.previsualizarAjuste(campo, valor),
       aplicarAjuste: (campo, valor) => this.aplicarAjuste(campo, valor),
       comprobarNombre: (texto) => {
@@ -408,6 +409,7 @@ export abstract class TallerBase {
   protected abstract aplicarMaterial(m: MaterialElegido): void;
   protected abstract aplicarMecanica(barra: BarraMecanica, valor: number): void;
   protected abstract aplicarRueda(campo: CampoRueda, valor: number): void;
+  protected abstract ponerGoma(goma: GomaRueda, todas: boolean): void;
   protected abstract apuntarMontaje(x: number, y: number): void;
   protected abstract cajaDe(uids: readonly Uid[]): Box3;
   protected abstract cambiarHuecoElegido(c: Parameters<typeof cambiarHueco>[4]): void;

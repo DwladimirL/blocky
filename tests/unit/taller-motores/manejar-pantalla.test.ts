@@ -90,7 +90,7 @@ describe('controles de «Manejar»', () => {
     t.mando.buttons[5]!.pressed = true;
     t.pasan(0.1);
     expect(t.e.medio).toBe('mando');
-    expect(t.e.gas).toBe(0.5);
+    expect(t.e.gas).toBeCloseTo(0.29, 2);
     expect(t.e.volante).toBeCloseTo(-1);
     expect(t.acciones).toEqual(['subir']);
   });

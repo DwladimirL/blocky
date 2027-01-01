@@ -11,7 +11,7 @@ import {
   VELOCIDAD_FRENADO_REF_KMH,
   VELOCIDAD_GIRO_CIFRA_KMH,
 } from '../fisica/constantes';
-import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, esCategoriaRueda, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
+import { agarreDeLado, anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, esCategoriaRueda, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { calcularHoja } from './calculo';
@@ -75,7 +75,7 @@ export function radioGiroM(grafo: GrafoVehiculo, def: BuscarDef, vKmh = VELOCIDA
   const centro: Vector3 = centroDeMasa(grafo, def);
   const lr = Math.max(0, centro.z - trasZ);
   const v = vKmh / 3.6;
-  const mu = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.agarreMu ?? 1));
+  const mu = Math.min(...ruedas.map((r) => agarreDeLado(def, grafo, r.uid)));
   const delta = (anguloGiroEfectivoGrados(v, largo, mu) * Math.PI) / 180;
   const geometrico = Math.sqrt((largo / Math.tan(delta)) ** 2 + lr * lr) * (1 + (FACTOR_ANCHURA_RADIO * ancho) / largo);
   return { valor: Math.max(geometrico, (v * v) / (mu * GRAVEDAD_REF)) };

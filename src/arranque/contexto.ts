@@ -46,7 +46,7 @@ import type { Interfaz } from '../ui/interfaz';
 import type { CamaraTallerUI } from '../ui/camara-taller';
 import type { SeleccionEnPantalla } from '../ui/caja-seleccion';
 import type { PanelTecnico } from '../ui/modo-tecnico';
-import type { PanelBanco } from '../ui/panel-banco';
+import type { HojaBanco } from './banco';
 import type { CapasEnJuego } from './capas';
 import type { PestanaMundo } from '../ui/modo-via';
 import type { BandaAvisos12 } from '../perezoso/banda-avisos';
@@ -189,7 +189,7 @@ export interface Contexto {
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
 
   // — banco, cámara y capas (`banco.ts`, `camara.ts`, `capas.ts`) —
-  panelBanco: PanelBanco;
+  panelBanco: HojaBanco;
   camaraUI: CamaraTallerUI;
   /** F7 (BL-T7-CAPAS): las capas de análisis, estén cargadas o no (F20). Se crean después del taller; hasta entonces, nada que avisar. */
   capas: CapasEnJuego | null;

@@ -4,6 +4,7 @@ import './manejar.css';
 import { RatonManejar, hayRaton, type Toma } from '../../entrada/manejar-raton';
 import { EntradaManejar, conectarMano, conectarNitro, conectarPedal, conectarVolante, type AccionManejar, type Medio } from '../../entrada/manejar';
 import { Gatillos } from '../../entrada/manejar-gatillos';
+import { MandoHid } from '../../entrada/manejar-hid';
 import type { BotonMando } from '../../entrada/manejar-mando';
 import type { ResultadoMotor } from '../calculo';
 import type { ClaveMicrofono } from '../capas';
@@ -47,6 +48,8 @@ export interface CasaManejar {
 const MODOS: Record<Modo, string> = { completa: 'Completa', desnuda: 'Sin carrocería', motor: 'Motor' };
 const ORDEN: readonly Modo[] = ['completa', 'desnuda', 'motor'];
 /** Lo que tiene su propio control de volumen en los ajustes. */
+/** Lo que se ajusta de un mando, y a qué le toca en la entrada. */
+const DEL_MANDO = { palanca: 'palanca', gasMando: 'gas', frenoMando: 'freno' } as const;
 type Ruidos = 'llantas' | 'viento' | 'carroceria' | 'cabina';
 /** Dónde espera el carro al entrar: unos metros antes de la raya. */
 const SALE_M = META_M - 32;
@@ -139,6 +142,7 @@ export class Manejar {
   private readonly agarre = new AgarreATiempo();
   private readonly vibra = new Vibra();
   private readonly gatillos = new Gatillos();
+  private readonly directo = new MandoHid();
   private lentos = 0;
   /** Lo que pasa entre un cuadro y otro, en promedio, y cuánto se lleva mirando. */
   private entre = 1 / 60;
@@ -159,7 +163,7 @@ export class Manejar {
       if ((!b || b.dataset.mj === 'ajustes') && (e as PointerEvent).pointerType !== 'touch') void this.raton.pedir();
     });
     this.caja.addEventListener('input', (e) => this.ajusta(e.target as HTMLInputElement));
-    this.entrada = new EntradaManejar((a) => this.accion(a), (m) => this.conMedio(m), window.matchMedia('(pointer: coarse)').matches ? 'dedos' : 'teclas');
+    this.entrada = new EntradaManejar((a) => this.accion(a), (m) => this.conMedio(m), window.matchMedia('(pointer: coarse)').matches ? 'dedos' : 'teclas', () => [this.directo.lee, ...(navigator.getGamepads?.() ?? [])]);
     this.raton = new RatonManejar(this.caja, this.entrada, (t) => this.conRaton(t));
     conectarPedal(this.$('#mj-pg'), this.entrada, 'gas');
     conectarPedal(this.$('#mj-pf'), this.entrada, 'freno');
@@ -169,7 +173,7 @@ export class Manejar {
     // Un dedo en cualquier parte trae los controles de tocar.
     this.caja.addEventListener('pointerdown', (e) => e.pointerType === 'touch' && this.conMedio('dedos'));
     // El mando se queda con lo último que se le dijo: al irse de la página, se sueltan.
-    for (const q of ['pagehide', 'visibilitychange']) (q === 'pagehide' ? window : document).addEventListener(q, () => this.gatillos.aflojar());
+    for (const q of ['pagehide', 'visibilitychange']) (q === 'pagehide' ? window : document).addEventListener(q, () => this.directo.aflojar());
     this.mide = new ResizeObserver(() => this.medir());
   }
 
@@ -202,6 +206,8 @@ export class Manejar {
     casa.m.pedirMarcha(0);
     casa.alCambiar(true);
     this.conMedio(this.entrada.medio);
+    // El que ya tiene permiso se toma solo: si la última vez quedó hablando de la otra manera, el navegador ni se entera de que está ahí.
+    void this.directo.conectar(false);
     this.$('#mj-quien').textContent = casa.c().nombre;
     this.caja.classList.toggle('con-nitro', casa.c().nitrosoHp > 0);
     this.prestamo = casa.escena.prestar();
@@ -253,7 +259,7 @@ export class Manejar {
     this.abierto = false;
     this.raton.usar(false);
     this.entrada.soltar();
-    this.gatillos.aflojar();
+    this.directo.aflojar();
     this.mide.disconnect();
     if (carro) {
       m.cambiando = 0;
@@ -304,6 +310,7 @@ export class Manejar {
     const { manejo } = this;
     this.entrada.modo = manejo;
     this.entrada.raton = a.raton;
+    this.entrada.sensible = { palanca: a.palanca, gas: a.gasMando, freno: a.frenoMando };
     this.caja.classList.toggle('manual', manejo === 'manual');
     this.raton.usar(manejo === 'manual' && !this.pausa && !this.cargando);
     carro.ponerCarro(this.suCarro);
@@ -340,8 +347,7 @@ export class Manejar {
     const filas = mando ? [[teclas('Palanca izquierda'), 'Volante'] as const, ...AYUDA_MANDO.map(([b, d, solo]) => [teclas(...b.map((x) => this.entrada.boton(x))), d, solo] as const)] : AYUDA_TECLAS;
     this.$('#mj-teclas').innerHTML = `${filas.map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>${mando ? this.entrada.boton('ayuda') : 'H'}</kbd> la trae.</p>`;
     this.$('#mj-kv').textContent = mando ? this.entrada.boton('vista') : 'V';
-    // El que ya tiene permiso se toma solo.
-    if (mando && this.ajustes.gatillos) void this.gatillos.conectar(false);
+    if (mando) void this.directo.conectar(false);
     // Al tomar el mando, que se vea qué hace cada botón.
     if (mando && !this.cargando) {
       this.$('#mj-teclas').hidden = false;
@@ -424,7 +430,7 @@ export class Manejar {
     p.hidden = !si;
     this.$('[data-mj="ajustes"]').setAttribute('aria-expanded', String(si));
     this.entrada.calmar();
-    this.gatillos.aflojar();
+    this.directo.aflojar();
     this.raton.usar(!si && this.manejo === 'manual');
     this.casa.sonido.dormir(si);
     if (si) {
@@ -434,22 +440,25 @@ export class Manejar {
   }
 
   private htmlAjustes(): string {
-    const { estado } = this.gatillos;
-    const a = { ...this.ajustes, manejo: this.manejo, gatillos: this.ajustes.gatillos && estado === 'puesto' };
+    const a = { ...this.ajustes, manejo: this.manejo, vibra: this.puesto('vibra'), gatillos: this.puesto('gatillos') };
     const grupo = (clave: keyof AjustesManejar, titulo: string, nota: string, l: readonly (readonly [string, string])[], no = '') =>
       `<fieldset><legend>${titulo}</legend><div class="mj-op">${l.map(([v, t]) => `<label><input type="radio" name="mj-${clave}" value="${v}" ${String(a[clave]) === v ? 'checked' : ''}${v === no ? ' disabled' : ''}><span>${t}</span></label>`).join('')}</div><p data-nota="${clave}">${nota}</p></fieldset>`;
-    const desliza = (id: 'volumen' | 'raton' | Ruidos, titulo: string, v: number, nota: string, de = 0, a = 200) => `<fieldset${id === 'raton' ? ' class="mj-solo-manual"' : ''}><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="${de}" max="${a}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div><p>${nota}</p></fieldset>`;
+    const desliza = (id: 'volumen' | 'raton' | keyof typeof DEL_MANDO | Ruidos, titulo: string, v: number, nota: string, de = 0, a = 200) => `<fieldset${id === 'raton' ? ' class="mj-solo-manual"' : ''}><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="${de}" max="${a}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div>${id in DEL_MANDO ? `<div class="mj-viva" data-viva="${id}" aria-hidden="true"><i></i><b></b></div>` : ''}<p>${nota}</p></fieldset>`;
+    const hayMando = this.entrada.tiembla !== null;
     return `<header><h2>Ajustes</h2><button class="mj-b" data-mj="ajustes">Seguir</button></header>
       ${grupo('manejo', 'Modo de manejo', this.nota('manejo'), ORDEN_MANEJOS.map((k) => [k, MANEJOS[k].nombre] as const), hayRaton() ? '' : 'manual')}
       ${desliza('raton', 'Cuánto gira el ratón', a.raton, 'Más alto: con menos mano gira todo. 100 % es lo normal.', 25, 300)}
+      ${hayMando ? `${desliza('palanca', 'Sensibilidad de la palanca', a.palanca, 'Más baja: gira menos al principio y hay que empujar más. A fondo siempre gira todo. En la barra, arriba va lo que empujas y abajo lo que le llega al carro.', 25)}
+      ${desliza('gasMando', 'Sensibilidad del gas', a.gasMando, 'Más baja: más recorrido del gatillo para lo mismo. A fondo siempre es a fondo.', 25)}
+      ${desliza('frenoMando', 'Sensibilidad del freno', a.frenoMando, 'Igual, para el gatillo del freno.', 25)}` : ''}
       ${grupo('llanta', 'Llantas', this.nota('llanta'), [['suya', 'La suya'], ...(Object.keys(LLANTAS) as ClaveLlanta[]).map((k) => [k, LLANTAS[k].nombre] as const)])}
       ${grupo('carro', 'Carro', this.nota('carro'), [['suyo', 'El suyo'], ...(Object.keys(CARROS) as ClaveCarro[]).map((k) => [k, CARROS[k].nombre] as const)])}
       ${grupo('ayuda', 'Control de empuje', this.nota('ayuda'), (Object.keys(AYUDAS) as ClaveAyuda[]).map((k) => [k, AYUDAS[k].nombre] as const))}
       ${grupo('cola', 'Cola', this.nota('cola'), (Object.keys(COLAS) as ClaveCola[]).map((k) => [k, COLAS[k].nombre] as const))}
       ${grupo('guia', 'Ayuda del volante', this.nota('guia'), (Object.keys(GUIAS) as ClaveGuia[]).map((k) => [k, GUIAS[k].nombre] as const))}
       ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Los metes tú']])}
-      ${this.entrada.tiembla === null ? '' : grupo('vibra', 'Vibración del mando', this.nota('vibra'), [['true', 'Sí'], ['false', 'No']], this.entrada.tiembla ? '' : 'true')}
-      ${this.entrada.gatillosDuros ? grupo('gatillos', 'Gatillos con resistencia', this.nota('gatillos'), [['true', 'Sí'], ['false', 'No']], estado === 'no-hay' || estado === 'bloqueado' ? 'true' : '') : ''}
+      ${hayMando ? grupo('vibra', 'Vibración del mando', this.nota('vibra'), [['true', 'Sí'], ['false', 'No']], this.tiemblaPor === 'nada' ? 'true' : '') : ''}
+      ${this.entrada.gatillosDuros ? grupo('gatillos', 'Gatillos con resistencia', this.nota('gatillos'), [['true', 'Sí'], ['false', 'No']], this.directo.estado === 'no-hay' || this.directo.estado === 'bloqueado' ? 'true' : '') : ''}
       ${grupo('ventanas', 'Ventanas', this.nota('ventanas'), [['abajo', 'Abajo'], ['arriba', 'Arriba']])}
       ${desliza('volumen', 'Volumen', this.casa.volumen(), 'El de todo.', 0, 100)}
       ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que ruedan, crujen y chillan, contra el motor. 100 % es lo normal.')}
@@ -482,12 +491,18 @@ export class Manejar {
     if (k === 'guia') return GUIAS[a.guia].nota;
     if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : this.entrada.medio === 'mando' ? `Con ${this.entrada.boton('bajar')} y ${this.entrada.boton('subir')}.` : 'Con Q y E, o los botones − y +.';
     if (k === 'ventanas') return a.ventanas === 'abajo' ? 'Entra entero el sonido del escape.' : 'Los vidrios se comen los agudos: suena más grave y encerrado.';
-    if (k === 'vibra') return this.entrada.tiembla ? 'Golpes, piano y cambios por un lado; por el otro, un cosquilleo que avisa antes de que la llanta se suelte.' : 'Este navegador no hace temblar el mando: en iPad y en Firefox no se puede. En una computadora, con Chrome, Edge o Safari, sí.';
+    const { estado } = this.directo;
+    const pide = estado === 'puesto' ? '' : ' Con «Sí», el navegador te pide escoger tu mando de una lista.';
+    const dentro = 'Esta página va dentro de otra que no la deja hablarle a este mando. Abriendo el juego en su propia dirección, con Chrome o Edge en una computadora, sí se puede.';
+    if (k === 'vibra') {
+      const por = this.tiemblaPor;
+      if (por === 'nada') return estado === 'bloqueado' && this.entrada.gatillosDuros ? dentro : 'Este navegador no hace temblar este mando: en iPad y en Firefox no se puede. En una computadora, con Chrome o Edge, sí.';
+      return `Golpes, piano y cambios por un lado; por el otro, un cosquilleo que avisa antes de que la llanta se suelte.${por === 'directo' ? pide : ''}`;
+    }
     if (k === 'gatillos') {
-      const { estado } = this.gatillos;
       if (estado === 'no-hay') return 'Este navegador no sabe hablarles: pide Chrome o Edge, en una computadora.';
-      if (estado === 'bloqueado') return 'Esta página va dentro de otra que no la deja hablarles. Abriendo el juego en su propia dirección, con Chrome o Edge en una computadora, sí se puede.';
-      return `El del freno se pone duro al pisarlo y pulsa con el antibloqueo; el del gas tiembla si las llantas resbalan.${estado === 'puesto' ? '' : ' Con «Sí», el navegador te pide escoger tu mando de una lista.'}`;
+      if (estado === 'bloqueado') return dentro;
+      return `El del freno se pone duro al pisarlo y pulsa con el antibloqueo; el del gas tiembla si las llantas resbalan.${pide}`;
     }
     if (k === 'movimiento') return a.movimiento === 'nada' ? 'Para quien se marea: ni se mece ni corre la imagen con la velocidad.' : 'Se va para atrás al acelerar y hacia afuera en la curva.';
     const va = this.segundos > 2 ? ` Venía a ${Math.round(1 / this.entre)} cuadros por segundo.` : '';
@@ -500,12 +515,12 @@ export class Manejar {
     if (i.type === 'range') {
       const v = Number(i.value) / 100;
       if (k === 'volumen') this.casa.volumen(v);
-      else a[k as Ruidos | 'raton'] = v;
+      else a[k as Ruidos | 'raton' | keyof typeof DEL_MANDO] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
     } else Object.assign(a, { [k]: k === 'automatica' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
     if (k === 'manejo') this.decir('');
-    if (k === 'gatillos') void this.conGatillos(a.gatillos);
+    if (k === 'vibra' || k === 'gatillos') void this.conMando(k);
     this.guardar();
     this.aplicar();
     if (k === 'ventanas') this.casa.sonar();
@@ -513,19 +528,41 @@ export class Manejar {
     if (n) n.textContent = this.nota(k as keyof AjustesManejar);
   }
 
-  /** Con «Sí» sale la ventana del navegador. Si no se escoge ninguno, vuelve a «No» y lo dice. */
-  private async conGatillos(si: boolean): Promise<void> {
+  /** Por dónde vibra el mando: el de los gatillos duros, solo hablándole directo; los demás, por el navegador. */
+  private get tiemblaPor(): 'navegador' | 'directo' | 'nada' {
+    const { estado } = this.directo;
+    if (this.entrada.gatillosDuros && estado !== 'no-hay' && estado !== 'bloqueado') return 'directo';
+    return this.entrada.tiembla ? 'navegador' : 'nada';
+  }
+  /** Lo que de verdad está puesto: querer no basta mientras falte el permiso. */
+  private puesto(k: 'vibra' | 'gatillos'): boolean {
+    const directo = this.directo.estado === 'puesto';
+    return this.ajustes[k] && (k === 'gatillos' ? directo : { navegador: true, directo, nada: false }[this.tiemblaPor]);
+  }
+  /** Con «Sí» sale la ventana del navegador, si falta el permiso: uno solo para las dos cosas. Si no se escoge ninguno, vuelve a «No» y lo dice. */
+  private async conMando(k: 'vibra' | 'gatillos'): Promise<void> {
     const a = this.ajustes;
-    if (!si) return this.gatillos.aflojar();
-    const puesto = (await this.gatillos.conectar(true)) === 'puesto';
-    const n = this.caja.querySelector('[data-nota="gatillos"]');
-    if (!puesto) {
-      a.gatillos = false;
-      this.guardar();
-      const no = this.caja.querySelector<HTMLInputElement>('[name="mj-gatillos"][value="false"]');
-      if (no) no.checked = true;
+    if (!a[k]) return this.directo.aflojar();
+    if (k === 'vibra' && this.tiemblaPor === 'navegador') return;
+    const puesto = (await this.directo.conectar(true)) === 'puesto';
+    if (!puesto) a.gatillos = false;
+    this.guardar();
+    for (const q of ['vibra', 'gatillos'] as const) {
+      const i = this.caja.querySelector<HTMLInputElement>(`[name="mj-${q}"][value="${this.puesto(q)}"]`);
+      if (i) i.checked = true;
+      const n = this.caja.querySelector(`[data-nota="${q}"]`);
+      if (n) n.textContent = (q !== k ? '' : puesto ? 'Listo. ' : this.directo.estado === 'falta' ? 'No se conectó ninguno. ' : '') + this.nota(q);
     }
-    if (n) n.textContent = (puesto ? 'Listos. ' : this.gatillos.estado === 'falta' ? 'No se conectó ninguno. ' : '') + this.nota('gatillos');
+  }
+  /** En Ajustes, lo que se empuja y lo que llega, en vivo. */
+  private pintarMando(): void {
+    const e = this.entrada;
+    for (const el of this.caja.querySelectorAll<HTMLElement>('[data-viva]')) {
+      const k = DEL_MANDO[el.dataset.viva as keyof typeof DEL_MANDO];
+      const llega = e.medio !== 'mando' ? 0 : k === 'palanca' ? -e.volante : e[k];
+      el.style.setProperty('--crudo', String(e.crudo[k]));
+      el.style.setProperty('--llega', String(llega));
+    }
   }
 
   private guardar(): void {
@@ -589,6 +626,7 @@ export class Manejar {
     if (this.cargando) return m.avanzar(dt);
     // También en pausa: con el botón del mando se sale de ella.
     e.leer(dt, k ? siente(k) : undefined);
+    if (this.pausa) this.pintarMando();
     if (this.pausa || !k) return;
     acomodar(k, e);
     const lleva = this.casa.c().nitrosoHp > 0;
@@ -663,14 +701,15 @@ export class Manejar {
       cabina: a.cabina,
       lugar: 1,
     });
-    if (a.vibra) {
-      const q = this.vibra.avanzar(dt, { resbala: Math.max(k.resbalaDelante, k.resbalaAtras), arrastraMs: Math.max(k.arrastraDelanteMs, k.arrastraAtrasMs), abs: k.abs, golpe: k.golpe, patada: k.patada, piso: k.piso, baranda: k.raspa !== 0, kmh: 3.6 * k.rapidezMs });
-      if (q) this.entrada.temblar(q.fuerte, q.suave, q.ms);
-    }
-    if (a.gatillos) {
+    this.directo.avanzar(dt);
+    if (this.entrada.medio !== 'mando') this.directo.aflojar();
+    else {
+      if (a.vibra) {
+        const q = this.vibra.avanzar(dt, { resbala: Math.max(k.resbalaDelante, k.resbalaAtras), arrastraMs: Math.max(k.arrastraDelanteMs, k.arrastraAtrasMs), abs: k.abs, golpe: k.golpe, patada: k.patada, piso: k.piso, baranda: k.raspa !== 0, kmh: 3.6 * k.rapidezMs });
+        if (q) (this.tiemblaPor === 'directo' ? this.directo : this.entrada).temblar(q.fuerte, q.suave, q.ms);
+      }
       const resbala = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
-      if (this.entrada.medio === 'mando') this.gatillos.avanzar(dt, { abs: k.abs, patinaMs: resbala, gas: k.gas });
-      else this.gatillos.aflojar();
+      this.directo.gatillos(dt, a.gatillos ? this.gatillos.avanzar(dt, { abs: k.abs, patinaMs: resbala, gas: k.gas }) : null);
     }
     k.golpe = k.patada = 0;
   }

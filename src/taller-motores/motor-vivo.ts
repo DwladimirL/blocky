@@ -477,23 +477,23 @@ export class MotorVivo {
     if (this.estado === 'roto') return this.rompio;
     return this.estado === 'encendido' ? this.exige() : null;
   }
-  /** Las mismas partes que castiga `desgastar`, cada una contra su límite. */
+  /** Las mismas partes que castiga `desgastar`, cada una contra el límite que dicen los paneles («Aguanta 7611 rpm»). El castigo empieza un 2 % más arriba. */
   private exige(): Esfuerzo {
     const { c, rpm } = this;
     const piezas = INTERNOS[c.internos];
     const vueltas = (limite: number): Esfuerzo => ({ uso: rpm / limite, cifras: { que: 'vueltas', valor: rpm, limite, unidad: 'rpm' } });
     const empuje = empujeBar(c, Math.max(0, this.par), this.r.cilindradaCm3);
-    const aguanta = 1.02 * piezas.empujeBar;
+    const aguanta = piezas.empujeBar;
     const l: Esfuerzo[] = [
       vueltas(this.flotan),
       // Todo lo que crece con las vueltas se dice en vueltas.
-      vueltas((1.02 * piezas.pistonMs * 1000) / velocidadPistonMs(c, 1000)),
+      vueltas((piezas.pistonMs * 1000) / velocidadPistonMs(c, 1000)),
       { uso: empuje / aguanta, cifras: { que: 'empuje en los pistones', valor: empuje, limite: aguanta, unidad: 'bar' } },
       { uso: this.rojo, cifras: null },
       { uso: this.aire > 0.6 ? Math.max(0, detonacion(c, this.bar, c.nitrosoHp * this.chorro)) / 2.5 : 0, cifras: null },
     ];
     // La punta de la estrella crece con las vueltas, así que basta mirarla a 1000.
-    if (esGiratoria(c)) l.push(vueltas((1.02 * aguantaPuntaMs(c) * 1000) / puntaMs(c, 1000)));
+    if (esGiratoria(c)) l.push(vueltas((aguantaPuntaMs(c) * 1000) / puntaMs(c, 1000)));
     return l.reduce((a, b) => (b.uso > a.uso ? b : a));
   }
 

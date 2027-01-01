@@ -33,7 +33,8 @@ const guardado = async (t) => {
 const probada = async (t) => {
   await t.page.keyboard.press('KeyP');
   await t.page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 30000 });
-  await esperar(900);
+  // La repetición necesita 1 s grabado: con la máquina cargada, 900 ms de reloj daban a veces 0,9 s.
+  await esperar(1800);
   await t.tocar(P('volver'));
   await t.page.waitForFunction(() => window.__blocky.estado().modo !== 'manejo', null, { timeout: 20000 });
 };

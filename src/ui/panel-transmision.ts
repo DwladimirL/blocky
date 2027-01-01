@@ -247,7 +247,10 @@ export class MarcasCamino {
   constructor(raiz: HTMLElement) {
     this.capa.className = 'bl-camino-marcas';
     this.capa.setAttribute('aria-hidden', 'true');
-    raiz.append(this.capa);
+    // Justo encima de la escena y debajo de todo panel: una marca que queda detrás de uno no se ve (F24, N2).
+    const lienzo = raiz.querySelector('canvas');
+    if (lienzo) lienzo.after(this.capa);
+    else raiz.append(this.capa);
   }
 
   poner(marcas: readonly MarcaEscena[]): void {

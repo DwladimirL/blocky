@@ -40,14 +40,14 @@ describe('el mando', () => {
       expect(palanca(0.97, modo, 200)).toBe(-1);
       expect(palanca(-1, modo, 0)).toBe(1);
     }
-    expect([gatillo(0.02), gatillo(0.98), gatillo(1)]).toEqual([0, 1, 1]);
+    for (const que of ['gas', 'freno'] as const) expect([0.02, 0.98, 1].map((v) => gatillo(v, que))).toEqual([0, 1, 1]);
     const t = montar();
     t.pad.axes[0] = 0.12;
     t.e.leer(1 / 60);
     expect([t.e.medio, t.e.volante]).toEqual(['teclas', 0]);
   });
 
-  it('en «Piloto» la curva jala lo que se empuja la palanca, casi igual a 60 que a 200 km/h; en «Directo», a 200, un cuarto ya es casi todo', () => {
+  it('en «Piloto» la curva jala lo que se empuja la palanca, casi igual a 60 que a 200 km/h; en «Directo», a 200, un cuarto ya es más de la mitad', () => {
     class Patio extends Pista {
       override readonly anchoM = 1e9;
       override punto(s: number): ReturnType<Pista['punto']> {
@@ -80,13 +80,35 @@ describe('el mando', () => {
     };
     for (const kmh of [60, 200]) {
       const [cuarto, medio, mucho] = [0.25, 0.5, 0.75].map((x) => jala('piloto', x, kmh));
-      expect(cuarto, `a ${kmh}`).toBeGreaterThan(0.17);
-      expect(cuarto, `a ${kmh}`).toBeLessThan(0.32);
-      expect(medio, `a ${kmh}`).toBeGreaterThan(0.4);
-      expect(medio, `a ${kmh}`).toBeLessThan(0.7);
-      expect(mucho, `a ${kmh}`).toBeGreaterThan(0.75);
+      expect(cuarto, `a ${kmh}`).toBeGreaterThan(0.08);
+      expect(cuarto, `a ${kmh}`).toBeLessThan(0.2);
+      expect(medio, `a ${kmh}`).toBeGreaterThan(0.3);
+      expect(medio, `a ${kmh}`).toBeLessThan(0.62);
+      expect(mucho, `a ${kmh}`).toBeGreaterThan(0.7);
     }
     expect(jala('directo', 0.25, 200)).toBeGreaterThan(0.65);
+  });
+
+  it('a medio gatillo el carro pide menos de la mitad, y la sensibilidad cambia el medio camino pero nunca el fondo', () => {
+    expect([gatillo(0.5, 'gas'), gatillo(0.5, 'freno')].map((v) => +v.toFixed(2))).toEqual([0.29, 0.35]);
+    for (const que of ['gas', 'freno'] as const) {
+      const l = [0.25, 0.5, 1, 1.5, 2].map((q) => gatillo(0.5, que, q));
+      expect([...l].sort((a, b) => a - b)).toEqual(l);
+      expect(l[0]).toBeLessThan(0.05);
+      expect(l[4]).toBeGreaterThan(0.5);
+      expect([0.25, 2].map((q) => gatillo(1, que, q))).toEqual([1, 1]);
+    }
+    const t = montar();
+    t.pad.axes[0] = -0.5;
+    t.pad.buttons[7]!.value = 0.5;
+    const con = (q: number) => {
+      t.e.sensible = { palanca: q, gas: q, freno: 1 };
+      for (let i = 0; i < 90; i++) t.e.leer(1 / 60);
+      return [t.e.volante, t.e.gas] as const;
+    };
+    const [poco, normal, mucho] = [con(0.5), con(1), con(2)];
+    for (const i of [0, 1] as const) expect(poco[i] < 0.5 * normal[i] && normal[i] < 0.7 * mucho[i], `${i}`).toBe(true);
+    expect(t.e.crudo).toEqual({ palanca: -0.5, gas: 0.5, freno: 0 });
   });
 
   it('la palanca llega en menos de una décima y media, sin el pulso del pulgar', () => {
@@ -94,7 +116,7 @@ describe('el mando', () => {
     t.pad.axes[0] = -1;
     for (let i = 0; i < 9; i++) t.e.leer(1 / 60);
     expect(t.medios).toEqual(['mando']);
-    expect(t.e.volante).toBeGreaterThan(0.95);
+    expect(t.e.volante).toBeGreaterThan(0.9);
     const d = montar('directo');
     d.pad.axes[0] = -1;
     d.e.leer(1 / 60);
@@ -110,7 +132,7 @@ describe('el mando', () => {
     t.pad.buttons[6]!.value = 0.5;
     t.e.leer(1 / 60);
     expect(t.e.mano).toBe(0);
-    expect(t.e.freno).toBeCloseTo(0.5, 2);
+    expect(t.e.freno).toBeCloseTo(gatillo(0.5, 'freno'), 5);
   });
 
   it('cada botón hace lo suyo una vez por apretón, y al desconectarse el carro vuelve a lo de antes, todo suelto', () => {

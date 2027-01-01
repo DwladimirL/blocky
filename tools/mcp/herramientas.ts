@@ -111,8 +111,8 @@ export function registrarHerramientas(servidor: McpServer, taller = new TallerSi
 
   reg(
     'ajustar_pieza',
-    'Cambia material, motor de cilindros, actuador (grupo, modo, reposo, activo) o medida de rueda de una pieza, validado contra su definición. null devuelve el campo al de fábrica.',
-    { vehiculo, pieza, material: z.enum(IDS_MATERIAL).nullable().optional(), motor: motor.nullable().optional(), actuador: actuador.nullable().optional(), rueda: z.object({ radioM: z.number(), anchoM: z.number() }).nullable().optional() },
+    'Cambia material, motor de cilindros, actuador (grupo, modo, reposo, activo) o medida y goma de rueda de una pieza, validado contra su definición. null devuelve el campo al de fábrica.',
+    { vehiculo, pieza, material: z.enum(IDS_MATERIAL).nullable().optional(), motor: motor.nullable().optional(), actuador: actuador.nullable().optional(), rueda: z.object({ radioM: z.number(), anchoM: z.number(), goma: z.enum(['serie', 'deportiva']).optional() }).nullable().optional() },
     (a) => t.ajustarPieza(a.vehiculo, a.pieza, { material: a.material, motor: a.motor as never, actuador: a.actuador, rueda: a.rueda }),
   );
 

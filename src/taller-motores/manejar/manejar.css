@@ -105,6 +105,11 @@
 .mj-de { display: grid; grid-template-columns: minmax(0, 1fr) 60px; gap: 10px; align-items: center; }
 .mj-de input { accent-color: var(--accent); }
 .mj-de output { text-align: right; font: 600 17px/22px var(--font-data); font-variant-numeric: tabular-nums; }
+/* Lo que se empuja, arriba, y lo que le llega al carro, abajo. */
+.mj-viva { --crudo: 0; --llega: 0; position: relative; height: 12px; margin: 4px 70px 0 0; overflow: hidden; border-radius: var(--radius-s); background: color-mix(in srgb, var(--hud-ink) 12%, transparent); }
+.mj-viva i, .mj-viva b { position: absolute; left: 0; width: 100%; height: 50%; transform-origin: 0 50%; }
+.mj-viva i { top: 0; background: var(--hud-muted); transform: scaleX(var(--crudo)); } .mj-viva b { bottom: 0; background: var(--accent); transform: scaleX(var(--llega)); }
+.mj-viva[data-viva="palanca"] :is(i, b) { left: 50%; width: 50%; }
 .mj-vueltas { margin: 0; padding: 0 0 0 26px; } .mj-vueltas li { padding: 5px 0; } .mj-vueltas li::marker { color: var(--hud-muted); }
 .mj-vueltas li span { display: inline-block; width: calc(100% - 92px); vertical-align: top; } .mj-vueltas b { float: right; font: 600 16px/20px var(--font-data); font-variant-numeric: tabular-nums; } .mj-vueltas .suyo { color: var(--accent); }
 .mj-pie { display: flex; flex-wrap: wrap; gap: 8px; }
