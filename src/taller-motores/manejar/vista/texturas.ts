@@ -230,6 +230,24 @@ export function pintura(): THREE.Texture {
   );
 }
 
+/** La raya de salida: cuadros de medio metro, con la pintura gastada por las llantas. */
+export function cuadros(): THREE.Texture {
+  const r = semilla(8);
+  return tex(
+    lienzo(1152, 128, (x) => {
+      for (let i = 0; i < 18; i++)
+        for (let j = 0; j < 2; j++) {
+          x.fillStyle = (i + j) % 2 ? '#dddad2' : '#1c1c1d';
+          x.fillRect(i * 64, j * 64, 64, 64);
+        }
+      for (let i = 0; i < 900; i++) {
+        x.fillStyle = `rgba(70,70,70,${(0.1 + 0.25 * r()).toFixed(2)})`;
+        x.fillRect(r() * 1152, r() * 128, 1 + 3 * r(), 4 + 16 * r());
+      }
+    }),
+  );
+}
+
 /** El piano: rojo y blanco, con sus raspones de goma. */
 export const PIANO_LARGO_M = 2.4;
 export function piano(): THREE.Texture {

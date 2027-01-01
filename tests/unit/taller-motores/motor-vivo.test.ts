@@ -63,6 +63,49 @@ describe('el motor vivo, solo', () => {
     expect(sano.dano).toBeLessThan(1);
   });
 
+  it('dice cuántos segundos de óxido nitroso quedan, y son los que dura', () => {
+    expect(new MotorVivo(fabrica('v8-cruzado', { nitrosoHp: 0 })).nitrosoS).toBeNull();
+    const c = fabrica('v8-cruzado', { nitrosoHp: 150, irrompible: true });
+    const v = new MotorVivo(c);
+    v.encenderYa();
+    const dice = v.nitrosoS!;
+    const e = { ...SIN_CARGA, gas: 1, nitroso: true, irrompible: true };
+    let dura = 0;
+    while (v.botella > 0 && dura < 400) {
+      v.llevar(0.01, 4500, e);
+      if (v.chorro > 0) dura += 0.01;
+    }
+    expect(Math.abs(dura - dice)).toBeLessThan(0.05);
+    expect(v.nitrosoS).toBe(0);
+  });
+
+  it('dice qué se exige más contra su límite: lo mismo que lo castiga', () => {
+    const c = fabrica('v8-cruzado', { limitador: false });
+    const v = new MotorVivo(c);
+    expect(v.esfuerzo).toBeNull();
+    v.encenderYa();
+    for (let t = 0; t < 0.5; t += 0.005) v.llevar(0.005, 2000, SIN_CARGA);
+    expect(v.esfuerzo!.uso).toBeLessThan(0.6);
+    // Por debajo de 1 no se castiga; por encima, sí; y las cifras dicen lo mismo que el uso.
+    let antes = 0;
+    for (let rpm = 3000; v.estado === 'encendido' && rpm < c.rpmCorte * 2; rpm += 20) {
+      for (let i = 0; i < 4; i++) v.llevar(0.005, rpm, { ...SIN_CARGA, gas: 1 });
+      if (v.estado !== 'encendido') break;
+      const { uso, cifras } = v.esfuerzo!;
+      if (uso < 0.999) expect(v.dano).toBeLessThanOrEqual(antes);
+      if (uso > 1.001) expect(v.dano).toBeGreaterThan(antes);
+      if (cifras) expect(cifras.valor / cifras.limite).toBeCloseTo(uso, 10);
+      antes = v.dano;
+    }
+    // Roto, se queda con lo que lo rompió.
+    expect(v.estado).toBe('roto');
+    const fin = v.esfuerzo!;
+    expect(fin.uso).toBeGreaterThan(1);
+    expect(fin.cifras).toMatchObject({ que: 'vueltas', unidad: 'rpm' });
+    v.llevar(0.01, 1000, SIN_CARGA);
+    expect(v.esfuerzo).toBe(fin);
+  });
+
   it('empieza ya girando cuando se le pide, salvo el que no enciende', () => {
     const v = new MotorVivo(fabrica('v8-cruzado'));
     expect(v.encenderYa()).toBe(true);

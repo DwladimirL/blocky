@@ -11,6 +11,8 @@ export interface EstadoCamino {
   sM: number;
   xM: number;
   velMs: number;
+  /** ¿Va de reversa? */
+  atras?: boolean;
   usoDelante: number;
   usoAtras: number;
   patinaMs: number;
@@ -187,7 +189,7 @@ export class SonidoCamino {
   private apunta(n: number): void {
     const { fs, meta: m } = this;
     const dt = n / fs;
-    this.v += (m.velMs - this.v) * Math.min(1, dt * 25);
+    this.v += ((m.atras ? -m.velMs : m.velMs) - this.v) * Math.min(1, dt * 25);
     const antes = this.s;
     this.s += this.v * dt + (m.sM - this.s) * Math.min(1, dt * 3);
     this.x += (m.xM - this.x) * Math.min(1, dt * 10);

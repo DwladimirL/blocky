@@ -18,7 +18,7 @@ const GIRO_MAX = 0.6;
 
 /** El volante que pediría la curva, de −1 a 1. */
 export function guiaVolante(k: CarroEnPista): number {
-  const v = k.marcha.velMs;
+  const v = k.vMs;
   if (v < 2) return 0;
   const p = k.pista.punto(k.sM + 2 + 0.16 * v);
   const mu = k.agarre * Math.max(0.3, k.carga);

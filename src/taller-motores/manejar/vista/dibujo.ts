@@ -247,7 +247,7 @@ export class Dibujo {
     const { p, mundo, camara, dentro, cabina, chasis, carroV, marco } = this;
     const { renderer: r } = p;
     const { carro: k } = d;
-    const v = k.marcha.velMs;
+    const v = k.vMs;
     if (!this.rt) return;
     if (d.modo !== this.modo) {
       this.modo = d.modo;
@@ -261,7 +261,7 @@ export class Dibujo {
       this.hayPrevia = false;
     }
     cabina.ver(d.modo, d.lado === 'cofre');
-    const ejeG = k.marcha.tren.empujeG;
+    const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
     this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia }, d.movimiento);
     this.ponerCarro(k);
     this.ponerOjo(d);
@@ -279,7 +279,7 @@ export class Dibujo {
     }
 
     // — Las cámaras: con la velocidad se abre el campo, y en pantallas paradas también —
-    const quiere = CAMPO.quieto + (CAMPO.rapido - CAMPO.quieto) * Math.min(1, v / 75) ** 1.3 * d.movimiento;
+    const quiere = CAMPO.quieto + (CAMPO.rapido - CAMPO.quieto) * Math.min(1, Math.abs(v) / 75) ** 1.3 * d.movimiento;
     this.campo += (quiere - this.campo) * Math.min(1, dt * 3);
     const aspecto = this.medida.x / this.medida.y;
     const campo = Math.max(this.campo, Math.min(88, (Math.atan(Math.tan((36 * Math.PI) / 180) / aspecto) * 360) / Math.PI));
