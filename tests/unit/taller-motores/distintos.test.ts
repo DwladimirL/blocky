@@ -87,6 +87,6 @@ describe('cada pieza se oye', () => {
 it('los que más se confundían ya se distinguen', () => {
   const guardada = new Map<string, number[][]>();
   const h = (id: string) => guardada.get(id) ?? guardada.set(id, huella(de(id))).get(id)!;
-  for (const [a, b] of [['opuestos', 'triangulo'], ['radial', 'doble-estrella'], ['boxer', 'cuatro-electrico'], ['v24', 'h16'], ['h16', 'triangulo-chico'], ['v8-plano', 'v8-ovalo'], ['v8-plano', 'dragster'], ['v8-plano', 'cuatro-rotores']] as const)
+  for (const [a, b] of [['opuestos', 'triangulo'], ['radial', 'doble-estrella'], ['boxer', 'cuatro-electrico'], ['v24', 'h16'], ['h16', 'triangulo-chico'], ['v8-plano', 'v8-ovalo'], ['v8-plano', 'dragster'], ['v8-plano', 'cuatro-rotores'], ['v8-cruzado', 'v8-biturbo'], ['v8-cruzado', 'v8-chico'], ['v8-biturbo', 'v8-chico']] as const)
     expect.soft(separa(h(a), h(b)), `${a} y ${b}`).toBeGreaterThan(4);
 });

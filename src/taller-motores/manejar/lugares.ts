@@ -2,7 +2,7 @@
 
 export const SONIDO_MS = 343;
 
-export type ClaveLugar = 'abierto' | 'cerro' | 'tunel' | 'puente';
+export type ClaveLugar = 'abierto' | 'cerro' | 'tunel' | 'puente' | 'bosque' | 'losas';
 
 export interface LugarCamino {
   nombre: string;
@@ -31,6 +31,8 @@ export const LUGARES_CAMINO: Record<ClaveLugar, LugarCamino> = {
   cerro: { nombre: 'Cerro', nota: 'La ladera devuelve el motor por un lado: más cerca de ella, más pronto y más fuerte.', izqM: 7.5, derM: null, techoM: null, absorbe: 0.35, brilloHz: 3200, vigaCadaM: null, juntaCadaM: null },
   tunel: { nombre: 'Túnel', nota: 'El sonido se queda dando vueltas: más largo y más ancho, más eco.', izqM: 6.2, derM: 6.2, techoM: 5, absorbe: 0.18, brilloHz: 3600, vigaCadaM: null, juntaCadaM: null },
   puente: { nombre: 'Puente', nota: 'Cada viga rebota al pasar: más velocidad, más seguidas. Las juntas del piso golpean las ruedas.', izqM: 5.8, derM: 5.8, techoM: 8.8, absorbe: 0.8, brilloHz: 9000, vigaCadaM: 13, juntaCadaM: 26 },
+  bosque: { nombre: 'Bosque', nota: 'Los troncos devuelven un poco por los dos lados, corto y opaco.', izqM: 10, derM: 10, techoM: null, absorbe: 0.82, brilloHz: 2400, vigaCadaM: null, juntaCadaM: null },
+  losas: { nombre: 'Losas', nota: 'Losas de concreto: cada junta golpea las ruedas, más seguidas cuanto más rápido.', izqM: 9, derM: null, techoM: null, absorbe: 0.5, brilloHz: 4200, vigaCadaM: null, juntaCadaM: 6 },
 };
 
 const PISO_ABSORBE = 0.04;

@@ -20,7 +20,10 @@ export const tonoChillidoHz = (uso: number): number => 980 - 330 * suave((uso - 
 export const rueda = (velMs: number): number => (Math.min(velMs, 90) / (70 / 3.6)) ** 1.5;
 
 /** Contra el motor a fondo. El rodar va bajo a propósito: fuerte suena a viento. */
-const NIVEL = { rueda: 0.011, chilla: 0.085, junta: 0.3 };
+const NIVEL = { rueda: 0.011, chilla: 0.085, junta: 0.3, piano: 0.2, pasto: 0.16 };
+/** Lo que hay entre un diente y otro del piano, en metros, y la nota de cada golpe. */
+const DIENTE_M = 0.45;
+const DIENTE_HZ = 125;
 
 export interface EstadoLlantas {
   velMs: number;
@@ -31,6 +34,9 @@ export interface EstadoLlantas {
   carga: number;
   /** De 0 a 1: el piso hueco de un puente retumba. */
   hueco: number;
+  /** Qué pisan las ruedas de un lado y cuál: −1 las de la izquierda, 1 las de la derecha. */
+  piso?: 'asfalto' | 'piano' | 'pasto';
+  pisoLado?: number;
 }
 
 /** Un par de llantas que chillan: la goma en diente de sierra redondeado, con el tono temblando. */
@@ -89,6 +95,13 @@ export class VozLlantas {
   private fase = 0;
   private esperaAtras = -1;
   private fuerzaAtras = 0;
+  private piano = 0;
+  private pasto = 0;
+  /** El piano: cuánto falta para el diente que sigue, y su golpe. */
+  private diente = 0;
+  private toca = 0;
+  private readonly terron = new Estado();
+  private readonly fTerron: number;
 
   constructor(private readonly fs: number) {
     this.delante = new Goma(fs, 1);
@@ -96,6 +109,7 @@ export class VozLlantas {
     this.fMedio = paraEstado(1000, fs);
     this.fGrave = paraEstado(85, fs);
     this.fHueco = paraEstado(190, fs);
+    this.fTerron = paraEstado(230, fs);
   }
 
   fijar(e: EstadoLlantas): void {
@@ -111,6 +125,10 @@ export class VozLlantas {
     this.pega(Math.min(1.3, v / 28));
     this.fuerzaAtras = Math.min(1.3, v / 28) * 0.9;
     this.esperaAtras = Math.round((BATALLA_M / v) * this.fs);
+  }
+  /** La suspensión recibe un bache, de 0 a 1. */
+  bache(f: number): void {
+    if (f > 0.05 && 0.55 * f > this.golpe) this.pega(0.55 * f);
   }
   private pega(f: number): void {
     this.golpe = f;
@@ -142,8 +160,26 @@ export class VozLlantas {
       t = NIVEL.junta * this.golpe * (Math.sin(this.fase) + 0.35 * a.banda);
       this.golpe *= 1 - 26 / fs;
     }
+    // El piano: un diente tras otro, tan seguidos que cantan. El pasto: terrones que revientan bajo la rueda.
+    this.piano += ((e.piso === 'piano' ? 1 : 0) - this.piano) * 60 / fs;
+    this.pasto += ((e.piso === 'pasto' ? 1 : 0) - this.pasto) * 25 / fs;
+    let sucio = 0;
+    if (this.piano > 1e-3 && e.velMs > 1) {
+      this.diente += e.velMs / DIENTE_M / fs;
+      if (this.diente >= 1) {
+        this.diente -= 1;
+        this.toca = 0;
+      }
+      const t2 = this.toca++ / fs;
+      sucio += NIVEL.piano * this.piano * Math.min(1, e.velMs / 25) * Math.exp(-t2 * 90) * (Math.sin(2 * Math.PI * DIENTE_HZ * t2) + 0.3 * a.banda);
+    }
+    if (this.pasto > 1e-3) {
+      this.terron.paso(r * r2 * r2 * 3, this.fTerron, 0.9);
+      sucio += NIVEL.pasto * this.pasto * Math.min(1.2, e.velMs / 22) * (this.terron.banda + 0.6 * this.grave.banda);
+    }
+    const porAhi = 0.6 * (e.pisoLado ?? 0);
     const c = NIVEL.chilla * (this.delante.paso(r) + this.atras.paso(r2));
-    this.izq = n * (a.banda + fondo) + t + c * (1 - 0.6 * this.lado);
-    this.der = n * (b.banda + fondo) + t + c * (1 + 0.6 * this.lado);
+    this.izq = n * (a.banda + fondo) + t + sucio * (1 - porAhi) + c * (1 - 0.6 * this.lado);
+    this.der = n * (b.banda + fondo) + t + sucio * (1 + porAhi) + c * (1 + 0.6 * this.lado);
   }
 }
