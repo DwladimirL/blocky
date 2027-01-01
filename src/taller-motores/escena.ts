@@ -145,6 +145,16 @@ export interface CuadroEscena {
   tren: Pick<CuadroTren, 'rpmEntra' | 'rpmSale' | 'marcha' | 'roto' | 'latigo'>;
 }
 
+export interface Prestamo {
+  readonly renderer: THREE.WebGLRenderer;
+  /** El motor con sus tubos, sobre sus soportes: 1 unidad son 100 mm. */
+  readonly motor: THREE.Group;
+  /** Quien lo usa dice si se ve: si no, solo sigue corriendo el calor. */
+  seVe: boolean;
+  /** Lo que ocupa el motor, sin las colas del escape. */
+  caja(): THREE.Box3;
+}
+
 /** Cuánto baja el pistón desde arriba, en las mismas unidades que `r` y `l`, con el muñón a `a` radianes del eje del cilindro. */
 export function bajaPiston(a: number, r: number, l: number): number {
   return r + l - (r * Math.cos(a) + Math.sqrt(l * l - (r * Math.sin(a)) ** 2));
@@ -333,7 +343,7 @@ export class EscenaMotor {
 
   /** `barra`: lo que tapan arriba los botones, en puntos. El motor se centra en lo que queda libre. */
   medir(ancho: number, alto: number, barra = 0): void {
-    if (ancho < 2 || alto < 2) return;
+    if (ancho < 2 || alto < 2 || this.prestada) return;
     this.libre = 1 - Math.min(0.4, barra / alto);
     this.humoEscape.medir(alto * this.renderer.getPixelRatio() * 0.5);
     this.renderer.setSize(ancho, alto, false);
@@ -375,6 +385,9 @@ export class EscenaMotor {
 
   /** `nuevo`: es otro motor, con el escape frío y sin colores del calor. */
   construir(c: ConfigMotor, nuevo = false): void {
+    // Prestado, se arma en su banco y se devuelve a donde estaba: aquí se mide contra el piso.
+    const casa = this.prestada && this.soporte.parent;
+    if (casa) this.escena.add(this.soporte);
     const antes = this.c;
     this.c = c;
     for (const g of [this.motor, this.patas]) {
@@ -681,6 +694,7 @@ export class EscenaMotor {
     for (const x of this.viejos) x.dispose();
     this.viejos = [];
     this.lentos = -120;
+    casa?.add(this.soporte);
   }
 
   /** Con qué se dibuja, para el que mide los cortes. */
@@ -1289,6 +1303,45 @@ export class EscenaMotor {
     this.motor.add(arriba);
   }
 
+  /** Lo que se está usando en «Manejar»: el lienzo y el motor armado. Mientras tanto se mueve, pero no se dibuja aquí. */
+  private prestada: Prestamo | null = null;
+  private nitidezPropia = 1;
+  /** Presta el lienzo y el motor. Las patas del banco y la transmisión se quedan. */
+  prestar(): Prestamo {
+    if (this.prestada) return this.prestada;
+    this.nitidezPropia = this.renderer.getPixelRatio();
+    this.soporte.removeFromParent();
+    this.prestada = { renderer: this.renderer, motor: this.soporte, seVe: false, caja: () => this.cajaMotor() };
+    return this.prestada;
+  }
+
+  /** Todo vuelve a su banco. Después hay que llamar a `medir`. */
+  devolver(): void {
+    if (!this.prestada) return;
+    this.prestada = null;
+    const r = this.renderer;
+    r.setRenderTarget(null);
+    r.setPixelRatio(this.nitidezPropia);
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.toneMappingExposure = 1;
+    r.autoClear = true;
+    this.escena.add(this.soporte);
+    this.lentos = -120;
+  }
+
+  /** Lo que ocupa el motor, sin las colas del escape, medido en su soporte. */
+  private cajaMotor(): THREE.Box3 {
+    const { soporte } = this;
+    const casa = soporte.parent;
+    soporte.removeFromParent();
+    soporte.updateMatrixWorld(true);
+    const caja = new THREE.Box3();
+    for (const o of this.motor.children) if (!this.colas.some((k) => k.g === o)) caja.expandByObject(o);
+    caja.applyMatrix4(soporte.matrixWorld.clone().invert());
+    casa?.add(soporte);
+    return caja;
+  }
+
   /** Mirar la transmisión o el motor. Al cambiar, la cámara se acomoda sola. */
   verTren(si: boolean, acomoda = si !== this.conTren, primera = false): void {
     this.conTren = si;
@@ -1522,6 +1575,11 @@ export class EscenaMotor {
   cuadro(dtS: number, e: CuadroEscena): void {
     const rps = e.rpm / 60;
     this.rpm = e.rpm;
+    if (this.prestada?.seVe === false && !this.trozos) {
+      this.lenta = e.grados;
+      this.calor.avanzar(dtS, e.calor, (i) => this.partes[i] !== undefined && this.duerme(this.partes[i].e));
+      return;
+    }
     const lenta = rps > 0 ? Math.min(1, (0.35 + 0.95 * Math.min(1, e.rpm / Math.max(1, this.c?.rpmCorte ?? 7000))) / rps) : 1;
     this.factor = this.lento ? lenta : 1;
     // Grados que da en este cuadro. Pasado un cuarto de vuelta, la pieza ya no se ve: se ve su recorrido.
@@ -1593,6 +1651,7 @@ export class EscenaMotor {
     for (const t of this.rotores) t.rotation.z += giran * sopla * t.userData.vueltas;
     for (const t of this.poleas) t.rotation.z += giran * t.userData.vueltas;
     this.electrico.cuadro(e.electrico, e.bateria);
+    if (this.prestada) return;
     this.tren.cuadro({ dtS, rpmMotor: e.rpm, factor: this.factor, calma: e.calma, ...e.tren });
     this.orbita.update();
     this.afinarNitidez(dtS, e.gas < 0.05);

@@ -1,0 +1,109 @@
+/* Taller de motores (F21) · «Manejar»: lo que va escrito encima de la pista. Colores y medidas: src/estilo/tokens.css. */
+#tm-app.manejando { display: block; height: 100dvh; min-height: 0; padding: 0; overflow: hidden; }
+.manejando > :not(.tm-vista), .manejando .tm-vista > :not(canvas, #mj) { display: none !important; }
+.manejando .tm-vista { position: fixed; inset: 0; z-index: var(--z-sheet); background: var(--pieza-color-negro); }
+.manejando #tm-lienzo { cursor: default; }
+#mj {
+  --claro: color-mix(in srgb, var(--hud-ink) 55%, transparent); --tenue: color-mix(in srgb, var(--hud-ink) 18%, transparent);
+  --orilla: 12px; --vol-w: 300px; --vol-h: 190px; --ped-w: 128px; --ped-h: 232px; --fre-w: 112px; --fre-h: 168px; --bot-w: 96px; --bot-h: 76px; --hueco: 12px;
+  position: absolute; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  font: 400 calc(15px * var(--escala-texto))/1.35 var(--font-body); color: var(--hud-ink); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+#mj.dedos { --orilla: 20px; }
+#mj:not(.dedos) .mj-to, #mj.dedos .mj-pc { display: none !important; }
+#mj :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mj-b { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 14px; font: 600 15px/20px var(--font-body); color: var(--hud-ink); background: var(--hud-bg); border: 1px solid var(--hud-line); border-radius: var(--radius-m); display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.mj-b[aria-pressed='true'], .mj-b[aria-expanded='true'] { background: var(--accent); border-color: var(--accent-edge); color: var(--on-accent); }
+#mj kbd { display: inline-block; min-width: 22px; padding: 1px 5px; text-align: center; font: 600 13px/18px var(--font-data); color: inherit; border: 1px solid var(--claro); border-radius: 4px; }
+.mj-lee { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mj-v { background: var(--hud-bg); border-radius: var(--radius-l); }
+
+.mj-cab { position: absolute; inset: 12px 12px auto; display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: start; }
+.mj-cab > div { display: flex; gap: 8px; align-items: center; }
+.mj-cab > :last-child { justify-content: flex-end; }
+.mj-quien { padding: 0 14px; min-height: var(--touch-min); display: flex; align-items: center; font: 600 15px/18px var(--font-body); }
+.mj-cab .mj-seg { gap: 3px; padding: 3px; background: var(--hud-bg); border: 1px solid var(--hud-line); border-radius: var(--radius-m); }
+.mj-seg .mj-b:not([aria-pressed='true']) { border-color: transparent; background: transparent; }
+.mj-dice { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, 92%); padding: 8px 8px 8px 16px; display: flex; gap: 12px; align-items: center; font-weight: 600; }
+.mj-dice span { padding: 4px 8px 4px 0; }
+.mj-dice .mj-b { flex: none; background: var(--accent); border-color: var(--accent-edge); color: var(--on-accent); }
+
+.mj-teclas { position: absolute; left: 12px; bottom: 12px; padding: 12px 16px; display: grid; grid-template-columns: auto auto; gap: 7px 14px; align-items: center; }
+.mj-teclas p { grid-column: 1 / -1; margin: 3px 0 0; font-size: 14px; color: var(--hud-muted); }
+.mj-t { display: flex; gap: 4px; justify-content: flex-end; }
+.tm-vista .mj-mini { inset: auto 12px 214px auto; width: 236px; height: 118px; border-radius: var(--radius-l); cursor: default; }
+#mj.dedos .mj-mini { inset: auto auto 20px 50%; transform: translateX(-50%); }
+.mj-pies { position: absolute; right: 12px; bottom: 12px; width: 236px; padding: 12px 16px; display: grid; gap: 9px; }
+.mj-f { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; }
+.mj-f b { font: 600 15px/20px var(--font-data); font-variant-numeric: tabular-nums; }
+.mj-f b.trabaja { padding: 0 6px; margin: 0 -6px; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
+.mj-m { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--tenue); overflow: hidden; }
+.mj-m i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.mj-m i.r { background: var(--piece-thruster); }
+
+/* Tocar: volante a la izquierda, pedales a la derecha y los cambios arriba de cada pulgar. */
+.mj-volante { position: absolute; left: var(--orilla); bottom: var(--orilla); width: var(--vol-w); height: var(--vol-h); touch-action: none; }
+.mj-volante svg { display: block; width: 100%; height: 100%; }
+.mj-volante path { stroke-linecap: round; stroke-linejoin: round; }
+.mj-volante .pista { stroke: color-mix(in srgb, var(--hud-bg) 78%, transparent); stroke-width: 54; }
+.mj-volante .orilla { stroke: var(--claro); stroke-width: 2; }
+.mj-volante .medio { stroke: var(--hud-ink); stroke-width: 2; }
+.mj-volante .arco { stroke: var(--accent); stroke-width: 8; }
+.mj-volante circle { fill: var(--hud-ink); }
+.mj-volante g path { stroke: var(--on-accent); stroke-width: 3; }
+.mj-volante text { fill: var(--hud-ink); font: 600 17px var(--font-body); }
+.mj-pedales { position: absolute; right: var(--orilla); bottom: var(--orilla); display: flex; gap: var(--hueco); align-items: flex-end; }
+.mj-p { position: relative; overflow: hidden; width: var(--ped-w); height: var(--ped-h); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; font: 700 18px/22px var(--font-display); border: 2px solid var(--claro); border-radius: 18px; background: color-mix(in srgb, var(--hud-bg) 78%, transparent); touch-action: none; }
+.mj-p.fr { width: var(--fre-w); height: var(--fre-h); }
+.mj-p i { position: absolute; inset: 0; background: var(--accent); transform-origin: bottom; transform: scaleY(var(--v, 0)); }
+.mj-p.fr i { background: var(--piece-thruster); }
+.mj-p :is(span, b) { position: relative; z-index: 1; padding: 0 8px; border-radius: 6px; background: var(--hud-bg); }
+.mj-p b { position: absolute; top: 12px; font: 600 20px/24px var(--font-data); font-variant-numeric: tabular-nums; }
+.mj-c { position: absolute; width: var(--bot-w); height: var(--bot-h); padding: 0; display: grid; place-content: center; text-align: center; font: 600 34px/32px var(--font-data); color: var(--hud-ink); border: 2px solid var(--claro); border-radius: 18px; background: color-mix(in srgb, var(--hud-bg) 78%, transparent); touch-action: manipulation; cursor: pointer; }
+.mj-c:active { background: var(--accent); color: var(--on-accent); }
+.mj-c small { display: block; font: 500 13px/16px var(--font-body); }
+#mj-baja { left: var(--orilla); bottom: calc(var(--orilla) + var(--vol-h) + 22px); }
+#mj-sube { right: calc(var(--orilla) + var(--ped-w) + var(--hueco) + (var(--fre-w) - var(--bot-w)) / 2); bottom: calc(var(--orilla) + var(--fre-h) + 14px); }
+
+/* Ajustes: el carro espera mientras están abiertos. */
+.mj-ajustes { position: absolute; z-index: 2; top: 68px; right: 12px; bottom: 12px; width: min(400px, calc(100% - 24px)); padding: 0 16px 16px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; background: color-mix(in srgb, var(--pieza-color-negro) 95%, transparent); }
+.mj-ajustes header { position: sticky; top: 0; z-index: 2; margin: 0 -16px 8px; padding: 12px 16px 8px; display: flex; align-items: center; justify-content: space-between; background: var(--pieza-color-negro); }
+.mj-ajustes h2 { margin: 0; font: 600 20px/26px var(--font-display); }
+.mj-ajustes header .mj-b { background: var(--accent); border-color: var(--accent-edge); color: var(--on-accent); }
+.mj-ajustes fieldset { margin: 0 0 16px; padding: 0; border: 0; }
+.mj-ajustes legend { padding: 0; margin: 0 0 4px; font-weight: 600; }
+.mj-ajustes fieldset > p { margin: 4px 0 0; font-size: calc(14px * var(--escala-texto)); color: var(--hud-muted); }
+.mj-op { display: flex; flex-wrap: wrap; gap: 6px; }
+.mj-op label { position: relative; }
+.mj-op input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mj-op span { display: grid; place-items: center; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 12px; font-weight: 600; border: 1px solid var(--hud-line); border-radius: var(--radius-m); }
+.mj-op input:checked + span { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.mj-op input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mj-de { display: grid; grid-template-columns: minmax(0, 1fr) 60px; gap: 10px; align-items: center; }
+.mj-de input { accent-color: var(--accent); }
+.mj-de output { text-align: right; font: 600 17px/22px var(--font-data); font-variant-numeric: tabular-nums; }
+.mj-pie { display: flex; flex-wrap: wrap; gap: 8px; }
+.mj-carga { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--pieza-color-negro); }
+.mj-carga > div { width: min(320px, 80%); }
+.mj-carga p { margin: 0 0 10px; font-size: 17px; } .mj-carga b { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+
+/* iPad vertical y ventanas angostas: los modos van en su propio renglón. */
+@media (max-width: 1020px) {
+  .mj-cab { grid-template-columns: 1fr auto; } .mj-cab .mj-seg { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .mj-dice { top: 134px; }
+}
+/* Teléfono. */
+@media (max-height: 520px), (max-width: 760px) {
+  #mj, #mj.dedos { --orilla: 12px; --vol-w: 206px; --vol-h: 130px; --ped-w: 84px; --ped-h: 146px; --fre-w: 74px; --fre-h: 104px; --bot-w: 70px; --bot-h: 54px; --hueco: 8px; }
+  .mj-cab { inset: 8px 10px auto; gap: 6px; } .mj-cab > div { gap: 6px; }
+  .mj-b { padding: 0 11px; font-size: 14px; } .mj-quien, .mj-largo, .mj-c small { display: none; } #mj-lado { text-transform: capitalize; }
+  .mj-p { border-radius: 14px; font-size: 15px; padding-bottom: 8px; } .mj-p b { top: 7px; font-size: 16px; } .mj-c { border-radius: 14px; font-size: 26px; }
+  #mj.dedos .mj-mini { width: 200px; height: 100px; bottom: 10px; }
+}
+@media (max-height: 520px) and (min-width: 700px) {
+  .mj-cab { grid-template-columns: 1fr auto 1fr; } .mj-cab .mj-seg { grid-row: 1; grid-column: 2; } .mj-dice { top: 66px; }
+  .mj-teclas, .mj-pies { transform: scale(0.82); transform-origin: left bottom; } .mj-pies { transform-origin: right bottom; }
+}
+@media (max-width: 480px) {
+  #mj, #mj.dedos { --vol-w: 184px; --vol-h: 117px; }
+  #mj .mj-mini, #mj.dedos .mj-mini { inset: 122px auto auto 50%; transform: translateX(-50%); } .mj-teclas { display: none; }
+}

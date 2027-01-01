@@ -126,8 +126,13 @@ const enTramos = (d: readonly Doblez[]): TramoCamino[] =>
 const ONDAS_M = [24, 12.4, 6.3, 3.1, 1.6];
 const ONDA_MM = ONDAS_M.map((l) => 1000 * Math.sqrt(2 * 16e-6 * 0.01 * (l / 2)));
 
+/** A cuántos metros del eje está lo que para al carro: la baranda, y en estos lugares el barandal del puente o la pared. */
+const BARANDA_M = 6.9;
+const PARED_M: Partial<Record<ClaveLugar, number>> = { puente: 5.5, tunel: 6.05 };
+
 export class Pista extends Camino {
   readonly anchoM: number = ANCHO_M;
+  private readonly pared: Float64Array;
   /** Cuántos puntos guarda y a cuántos metros va uno de otro. */
   readonly puntos: number;
   readonly cadaM: number;
@@ -185,6 +190,9 @@ export class Pista extends Camino {
       z[i]! -= (pz * i) / n;
     }
     this.t = { x, y, z, rumbo, curva: k, cuesta, valle: pasa(cuesta), peralte: suaviza(peralte, ENTRA_M / h), gastado: suaviza(gastado, 12) };
+    // La baranda se cierra poco a poco: a la boca ya llega angosta.
+    const cierra = Float64Array.from({ length: n }, (_, i) => Math.min(...[-8, 0, 8].map((d) => PARED_M[this.en((((i * h + d) % this.largoM) + this.largoM) % this.largoM).lugar] ?? BARANDA_M)));
+    this.pared = suaviza(cierra, 14);
   }
   /** Lo que hubo que repartir para que la vuelta cierre, en metros. */
   readonly noCierraM: number;
@@ -199,6 +207,12 @@ export class Pista extends Camino {
     // El rumbo no da la vuelta: el último y el primero son el mismo, a una vuelta de distancia.
     if (j === 0) p.rumbo = this.t.rumbo[i]!;
     return p;
+  }
+
+  /** Hasta dónde se puede salir ahí, en metros desde el eje, a los dos lados. */
+  paredM(sM: number): number {
+    const n = this.puntos;
+    return this.pared[((Math.round(sM / this.cadaM) % n) + n) % n]!;
   }
 
   /** Lo que sube o baja el asfalto bajo una rueda, en metros. Las ondas largas mueven los dos lados a la vez; las cortas, cada uno por su cuenta. */
