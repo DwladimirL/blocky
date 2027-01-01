@@ -4,6 +4,7 @@ import { Ecualizador, Limitador, Linea, SUSURRO } from '../filtros';
 import { Carroceria, VIDRIO, Viento } from './adentro';
 import { LUGARES_CAMINO, SONIDO_MS, ecoDe, type Camino, type ClaveLugar } from './lugares';
 import { VozLlantas, type EstadoLlantas } from './llantas';
+import { CedeSitio, RespuestaCabina } from './mezcla';
 import { carroEn, directo, frenteAViga, orejaDe, rebotes, type ClaveCamara, type Llegada } from './oido';
 
 export interface EstadoCamino {
@@ -30,6 +31,9 @@ export interface EstadoCamino {
   /** Lo que pisan las ruedas de la orilla, y el golpe de la suspensión que llega en este aviso, de 0 a 1. */
   piso?: EstadoLlantas['piso'];
   golpe?: number;
+  /** El empujón que entró de golpe en este aviso, de 0 a 1, y lo gastado del asfalto: 1 es nuevo. */
+  patada?: number;
+  gastado?: number;
   /** Lo fuerte de cada parte: 1 es lo normal y 0 la apaga. */
   motor: number;
   llantas: number;
@@ -37,6 +41,8 @@ export interface EstadoCamino {
   /** El viento y la carrocería solo los oye quien va sentado. */
   viento?: number;
   carroceria?: number;
+  /** Cuánto rebota el sonido adentro. Con las ventanas abajo, la mitad se sale. */
+  cabina?: number;
 }
 
 export const CAMINO_QUIETO: EstadoCamino = { camara: 'atras', sM: 0, xM: 0, velMs: 0, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, ladoG: 0, motor: 1, llantas: 1, lugar: 1 };
@@ -44,6 +50,10 @@ export const CAMINO_QUIETO: EstadoCamino = { camara: 'atras', sM: 0, xM: 0, velM
 const TRAMO = 128;
 /** Entrando a un lugar con eco, el sonido todavía se escapa por la boca: hasta estos metros adentro no suena entero. */
 const BOCA_M = 14;
+/** Lo que queda de la cabina con las ventanas abajo: casi todo lo que rebota se sale. */
+const ABIERTA = 0.45;
+/** Con qué asfalto retumba lo corriente. */
+const GASTADO = 1.9;
 /** Cómo oye cada cámara: `todo` sube el conjunto; las llantas y el eco llegan apagados adentro. */
 const OYE: Record<ClaveCamara, { todo: number; llantas: number; eco: number; claroHz: number }> = {
   atras: { todo: 1, llantas: 1, eco: 1, claroHz: 16000 },
@@ -150,6 +160,11 @@ export class SonidoCamino {
   private readonly viento: Viento;
   private readonly carroceria: Carroceria;
   private readonly vidrio: readonly [Ecualizador, Ecualizador];
+  /** Lo que el motor cede a la llanta, y los rebotes de adentro, con cuánto suenan y por cuánto baja el conjunto. */
+  private readonly sitio: CedeSitio;
+  private readonly cuarto: RespuestaCabina;
+  private rebota = 0;
+  private parejo = 1;
   /** Cuánto hay de vidrio entre el oído y lo de afuera, y lo fuerte del viento y de la carrocería. */
   private cierra = 0;
   private sopla = 0;
@@ -182,6 +197,8 @@ export class SonidoCamino {
     this.viento = new Viento(fs);
     this.carroceria = new Carroceria(fs);
     this.vidrio = [new Ecualizador(fs, VIDRIO), new Ecualizador(fs, VIDRIO)];
+    this.sitio = new CedeSitio(fs);
+    this.cuarto = new RespuestaCabina(fs);
     this.eco = new SalaEco(fs);
     const n = 2 ** Math.ceil(Math.log2(fs * 1.2));
     this.a = new Linea(n);
@@ -200,12 +217,13 @@ export class SonidoCamino {
     this.llantas.fijar({ velMs: e.velMs, resbalaDelante: e.resbalaDelante, resbalaAtras: e.resbalaAtras, arrastraDelanteMs: e.arrastraDelanteMs, arrastraAtrasMs: e.arrastraAtrasMs, abs: e.abs, carga: Math.min(1, Math.max(-1, e.ladoG)), hueco: sitio === 'puente' ? 1 : 0, piso: e.piso, pisoLado: -Math.sign(e.xM) });
     const golpe = (e.golpe ?? 0) * Math.min(1, e.velMs / 15);
     if (golpe) this.llantas.bache(golpe);
-    const adentro = { velMs: e.rapidezMs ?? e.velMs, deLado: e.deLado ?? 0, cierra: e.camara === 'cabina' ? 1 : 0, freno: e.freno ?? 0, abs: e.abs ?? false };
+    const adentro = { velMs: e.rapidezMs ?? e.velMs, deLado: e.deLado ?? 0, cierra: e.camara === 'cabina' ? 1 : 0, freno: e.freno ?? 0, abs: e.abs ?? false, aspero: 2 ** (0.8 * ((e.gastado ?? GASTADO) - GASTADO)) };
     this.viento.fijar(adentro);
     this.carroceria.fijar(adentro);
     // También cruje cuando la curva la tuerce de golpe.
     this.carroceria.cruje(Math.max(golpe, 1.6 * (Math.abs(e.ladoG - this.ladoAntes) - 0.12)));
     this.ladoAntes = e.ladoG;
+    this.carroceria.patada(e.patada ?? 0);
   }
 
   /** Entra el motor y sale lo que se oye, sobre las mismas muestras. */
@@ -262,6 +280,8 @@ export class SonidoCamino {
     this.cierra += ((m.camara === 'cabina' ? 1 : 0) - this.cierra) * k;
     this.sopla += ((m.viento ?? 0) * sentado - this.sopla) * k;
     this.cruje += ((m.carroceria ?? 0) * sentado - this.cruje) * k;
+    this.rebota += ((m.cabina ?? 0) * (m.camara === 'cabina' ? 1 : m.camara === 'atras' ? ABIERTA : 0) - this.rebota) * k;
+    this.parejo = this.cuarto.parejo(this.rebota);
     // El aire se come los agudos de lo que viene de lejos.
     this.claro = porTramo(Math.min(OYE[m.camara].claroHz, 700000 / Math.max(1, d.recorreM)), fs);
   }
@@ -277,15 +297,16 @@ export class SonidoCamino {
   }
 
   private tramo(izq: Float32Array, der: Float32Array, desde: number, hasta: number): void {
-    const { llantas, a, b, viajes, sale, eco, apaga, viento, carroceria, vidrio } = this;
+    const { llantas, a, b, viajes, sale, eco, apaga, viento, carroceria, vidrio, sitio, cuarto } = this;
     const orilla = this.meta.camara === 'orilla';
     const kRueda = porTramo(this.meta.camara === 'cabina' ? 1600 : 16000, this.fs);
     for (let i = desde; i < hasta; i++) {
       llantas.paso();
       apaga.i += (llantas.izq * this.rueda - apaga.i) * kRueda;
       apaga.d += (llantas.der * this.rueda - apaga.d) * kRueda;
-      const x = izq[i]! * this.motor + apaga.i;
-      const y = der[i]! * this.motor + apaga.d;
+      sitio.paso(izq[i]! * this.motor, der[i]! * this.motor, llantas.grita * Math.min(1, this.rueda));
+      const x = sitio.izq + apaga.i;
+      const y = sitio.der + apaga.d;
       a.mete(x);
       b.mete(y);
       sale[0] = sale[1] = 0;
@@ -308,6 +329,11 @@ export class SonidoCamino {
         carroceria.paso(0.5 * (x + y));
         oi += carroceria.izq * this.cruje;
         od += carroceria.der * this.cruje;
+      }
+      if (this.rebota > 1e-3) {
+        cuarto.paso(oi, od);
+        oi = (oi + cuarto.izq * this.rebota) * this.parejo;
+        od = (od + cuarto.der * this.rebota) * this.parejo;
       }
       izq[i] = 0.8 * oi;
       der[i] = 0.8 * od;

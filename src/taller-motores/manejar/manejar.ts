@@ -8,12 +8,14 @@ import type { ClaveMicrofono } from '../capas';
 import type { EscenaMotor, Prestamo } from '../escena';
 import { QUIETO_MS, type Marcha, type Suceso } from '../marcha';
 import type { ConfigMotor } from '../modelo';
+import type { GolpeSonido } from '../sintesis';
 import type { SonidoMotor } from '../sonido';
 import { AYUDAS, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
 import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Almacen } from './ajustes';
 import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
+import { AgarreATiempo } from './mezcla';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
@@ -42,7 +44,7 @@ export interface CasaManejar {
 const MODOS: Record<Modo, string> = { completa: 'Completa', desnuda: 'Sin carrocería', motor: 'Motor' };
 const ORDEN: readonly Modo[] = ['completa', 'desnuda', 'motor'];
 /** Lo que tiene su propio control de volumen en los ajustes. */
-type Ruidos = 'llantas' | 'viento' | 'carroceria';
+type Ruidos = 'llantas' | 'viento' | 'carroceria' | 'cabina';
 /** Dónde espera el carro al entrar: unos metros antes de la raya. */
 const SALE_M = META_M - 32;
 /** La ayuda de teclas se va sola a los tantos segundos de ir andando. */
@@ -114,6 +116,7 @@ export class Manejar {
   private atorado = 0;
   private reloj: Cronometro | null = null;
   private aviso = 0;
+  private readonly agarre = new AgarreATiempo();
   private lentos = 0;
   /** Lo que pasa entre un cuadro y otro, en promedio, y cuánto se lleva mirando. */
   private entre = 1 / 60;
@@ -408,7 +411,8 @@ export class Manejar {
       ${desliza('volumen', 'Volumen', this.casa.volumen(), 'El de todo.', 0, 100)}
       ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que ruedan, crujen y chillan, contra el motor. 100 % es lo normal.')}
       ${desliza('viento', 'Ruido del viento', a.viento, 'Crece con la velocidad. Con las ventanas abajo entra de lleno; arriba, queda un soplo. 0 % lo apaga.')}
-      ${desliza('carroceria', 'Ruido de la carrocería', a.carroceria, 'Retumbos del piso, crujidos en los golpes, los frenos y el vidrio que vibra. 0 % lo apaga.')}
+      ${desliza('carroceria', 'Ruido de la carrocería', a.carroceria, 'Retumbos del piso, crujidos en los golpes, los frenos, el empujón de cada cambio y el vidrio que vibra. 0 % lo apaga.')}
+      ${desliza('cabina', 'Rebote de la cabina', a.cabina, 'Lo que el sonido rebota en los vidrios y el techo. Con las ventanas abajo, más de la mitad se sale. 0 % lo apaga.')}
       ${grupo('movimiento', 'Movimiento de la cabeza', this.nota('movimiento'), [['todo', 'Normal'], ['poco', 'Poco'], ['nada', 'Quieta']])}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
       ${this.htmlVueltas()}
@@ -585,15 +589,23 @@ export class Manejar {
       ladoG: k.ladoG,
       piso: k.piso,
       golpe: k.golpe > 0.02 ? k.golpe : 0,
+      patada: k.patada,
+      gastado: k.punto.gastado,
       motor: 1,
       llantas: a.llantas,
       viento: a.viento,
       carroceria: a.carroceria,
+      cabina: a.cabina,
       lugar: 1,
     });
     if (k.golpe > 0.35) this.entrada.temblar(k.golpe, 120);
     else if (k.raspa || k.piso === 'piano') this.entrada.temblar(0.35, 60);
-    k.golpe = 0;
+    k.golpe = k.patada = 0;
+  }
+
+  /** Los golpes del motor, con el del embrague a la vez que el empujón. */
+  aTiempo(golpes: GolpeSonido[], dt: number): GolpeSonido[] {
+    return this.agarre.pasa(golpes, this.carro?.patada ?? 0, this.casa.m.velMs, dt);
   }
 
   cuadro(dt: number): void {

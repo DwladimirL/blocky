@@ -1163,7 +1163,8 @@ export class Pantalla {
         this.avisarRoto('¡Tronó la transmisión!');
       } else if (s === 'no-enciende') this.decir('Gira pero no enciende: mira los avisos.');
     }
-    const golpes = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
+    const suenan = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
+    const golpes = manejar ? manejar.aTiempo(suenan, dt) : suenan;
     const e = this.sensacion.estado;
     // El anti-lag quema mezcla en el escape: mientras trabaja, sale fuego aunque el modo llamas esté apagado.
     const conLlamas = (this.c.llamas && this.c.combustible !== 'diesel') || m.antilag > 0.1;

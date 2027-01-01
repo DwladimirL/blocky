@@ -30,9 +30,11 @@ export interface AjustesManejar {
   /** Igual, el viento y la carrocería: retumbos, crujidos y frenos. */
   viento: number;
   carroceria: number;
+  /** Igual, lo que el sonido rebota en la cabina. */
+  cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -62,6 +64,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     llantas: fuerte(v.llantas, n.llantas),
     viento: fuerte(v.viento, n.viento),
     carroceria: fuerte(v.carroceria, n.carroceria),
+    cabina: fuerte(v.cabina, n.cabina),
   };
 }
 
