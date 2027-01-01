@@ -121,6 +121,8 @@ export class EntradaManejar {
   /** Con qué se manejaba antes de tomar el mando. */
   private sinMando: Exclude<Medio, 'mando'> = 'teclas';
   private quita: (() => void) | null = null;
+  /** Se apretó una tecla, la que sea, aunque no haga nada en el carro. */
+  alTeclear: (() => void) | null = null;
 
   /** `alCambiar`: se pasó de teclas a dedos, por ejemplo, y los controles de la pantalla son otros. */
   constructor(private readonly accion: (a: AccionManejar) => void, private readonly alCambiar: (m: Medio) => void = () => {}, medio: Medio = 'teclas', private readonly mandos: () => readonly (Apretado | null)[] = () => navigator.getGamepads?.() ?? []) {
@@ -131,6 +133,7 @@ export class EntradaManejar {
     this.soltar();
     const baja = (e: KeyboardEvent) => {
       const a = TECLAS_MANEJAR[e.code];
+      if (!e.repeat) this.alTeclear?.();
       if (!a || e.ctrlKey || e.metaKey || e.altKey || ocupada(e)) return;
       e.preventDefault();
       if (e.repeat) return;

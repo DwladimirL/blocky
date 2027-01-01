@@ -81,7 +81,7 @@ describe('lo que dejan las llantas', () => {
   it('un derrape de atrás pinta dos cintas y echa humo; al parar el derrape, el humo se acaba y la marca se queda', () => {
     const r = new Rastro(mundo());
     rodar(r, 1, {});
-    expect(r.cuenta).toEqual({ nubes: 0, marcas: 0 });
+    expect(r.cuenta).toEqual({ nubes: 0, marcas: 0, chispas: 0 });
     rodar(r, 1, { resbalaAtras: 2, arrastraAtrasMs: 9 }, 220);
     const { nubes, marcas } = r.cuenta;
     expect(nubes).toBeGreaterThan(50);
@@ -92,6 +92,21 @@ describe('lo que dejan las llantas', () => {
     expect(r.cuenta.nubes).toBe(0);
     expect(r.cuenta.marcas).toBeLessThan(marcas + 4);
     r.soltar();
+  });
+  it('raspando la baranda salen chispas del costado que toca, más cuanto más rápido, un golpe suelta una ráfaga, y se apagan en menos de un segundo', () => {
+    const chispas = (e: Parameters<typeof carro>[0], s = 0.5) => {
+      const r = new Rastro(mundo());
+      rodar(r, s, { raspa: 0, choque: null, ...e });
+      return r;
+    };
+    expect(chispas({}).cuenta.chispas).toBe(0);
+    const [lento, rapido] = [chispas({ raspa: 1, vMs: 8 }), chispas({ raspa: 1, vMs: 30 })];
+    expect(rapido.cuenta.chispas).toBeGreaterThan(4 * Math.max(1, lento.cuenta.chispas));
+    expect(rapido.cuenta.marcas).toBe(0);
+    const golpe = chispas({ choque: { deltaMs: 20, lado: -1 } as CarroEnPista['choque'] }, 1 / 60);
+    expect(golpe.cuenta.chispas).toBeGreaterThan(50);
+    rodar(golpe, 1, { raspa: 0, choque: null });
+    expect(golpe.cuenta.chispas).toBe(0);
   });
   it('con dos llantas en el pasto, solo esas levantan tierra, y con menos calidad hay menos nubes', () => {
     const r = new Rastro(mundo());

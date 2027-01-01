@@ -1,5 +1,6 @@
-// Taller de motores (F21) · «Manejar»: lo que cuentan las manos con un mando. El motor fuerte lleva los golpes: baches, piano, baranda y cada cambio; el suave avisa antes de que la llanta se suelte
-// y crece si ya se fue; y el antibloqueo pulsa como el pedal. Puro: dice qué mandar y cuándo.
+// Taller de motores (F21) · «Manejar»: lo que cuentan las manos con un mando. El motor fuerte lleva los golpes: baches, piano, baranda y cada cambio; el suave lleva las
+// llantas: las de adelante pesan en la curva y se aflojan cuando ya no dan más, como el volante; las de atrás avisan antes de soltarse y crecen si ya se fueron; y el antibloqueo pulsa como el pedal.
+// Puro: dice qué mandar y cuándo.
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const suave = (a: number, b: number, x: number) => {
   const t = limita((x - a) / (b - a), 0, 1);
@@ -13,12 +14,17 @@ const DURA = 1.6;
 const ABS_HZ = 11;
 /** Lo que tarda en apagarse un golpe. Supuesto, como todas las fuerzas de abajo, de 0 a 1: sin probar en la mano. */
 const GOLPE_S = 0.07;
-const FUERZA = { piano: 0.35, pasto: 0.28, baranda: 0.75, cambio: 0.6, abs: 0.55, avisa: 0.4, suelta: 0.5 };
+const FUERZA = { piano: 0.35, pasto: 0.28, baranda: 0.75, cambio: 0.6, abs: 0.55, avisa: 0.4, suelta: 0.5, pesa: 0.24, pasada: 0.12 };
+/** «Moriste»: un solo golpe a fondo, y silencio hasta despertar. Uno, porque por Bluetooth cada orden cuenta. */
+export const AL_MORIR: Orden = { fuerte: 1, suave: 0.7, ms: 380 };
 
 export interface LoQuePasa {
-  /** Cuánto resbala la llanta que más: 1 es donde más agarra. Y lo rápido que raspa. */
+  /** Cuánto resbala la llanta de atrás que más: 1 es donde más agarra. Y lo rápido que raspa. */
   resbala: number;
   arrastraMs: number;
+  /** Las de adelante: lo que pesa el volante y cuánto se aflojó porque ya no dan más, de 0 a 1. */
+  pesa: number;
+  flojo: number;
   abs: boolean;
   /** Los golpes de este cuadro, de 0 a 1: la suspensión y el empujón del cambio. */
   golpe: number;
@@ -51,7 +57,9 @@ export class Vibra {
     const piso = anda * (e.baranda ? FUERZA.baranda : e.piso === 'piano' ? FUERZA.piano : e.piso === 'pasto' ? FUERZA.pasto : 0);
     const pulsa = e.abs && this.fase < 0.5 ? FUERZA.abs : 0;
     const fuerte = limita(Math.max(this.golpe, piso, pulsa), 0, 1);
-    const canta = e.abs ? 0 : limita(FUERZA.avisa * suave(0.75, 1.05, e.resbala) + FUERZA.suelta * (e.resbala > 1 ? suave(1, 9, e.arrastraMs) : 0), 0, 1) * anda;
+    const atras = FUERZA.avisa * suave(0.75, 1.05, e.resbala) + FUERZA.suelta * (e.resbala > 1 ? suave(1, 9, e.arrastraMs) : 0);
+    const delante = FUERZA.pesa * suave(0.45, 1, e.pesa) * (1 - e.flojo) + FUERZA.pasada * e.flojo;
+    const canta = e.abs ? 0 : limita(Math.max(atras, delante), 0, 1) * anda;
     const cada = e.abs ? 0.5 / ABS_HZ : CADA_S;
     this.falta = cada;
     const calla = fuerte < 0.03 && canta < 0.03;

@@ -31,6 +31,8 @@ export interface AjustesManejar {
   movimiento: 'todo' | 'poco' | 'nada';
   /** Cuánto se pierden el detalle y la quietud lejos de donde mira, de 0 a 2: 1 es lo normal. */
   enfoque: number;
+  /** Un choque de frente o durísimo desmaya y devuelve a la pista; si no, solo sacude. */
+  moriste: boolean;
   /** El mando tiembla con los golpes, los frenos y el agarre. */
   vibra: boolean;
   /** Los gatillos se ponen duros y avisan, en el mando que los trae. De fábrica no: el navegador pide permiso. */
@@ -46,7 +48,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', enfoque: 1, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', enfoque: 1, moriste: true, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -77,6 +79,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     calidad: uno(v.calidad, CALIDADES, n.calidad),
     movimiento: uno(v.movimiento, ['todo', 'poco', 'nada'], n.movimiento),
     enfoque: fuerte(v.enfoque, n.enfoque),
+    moriste: v.moriste !== false,
     vibra: v.vibra !== false,
     gatillos: v.gatillos === true,
     ventanas: uno(v.ventanas, ['arriba', 'abajo'], n.ventanas),

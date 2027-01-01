@@ -4,11 +4,14 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
+import type { Vista } from '../desmayo';
 import type { Pista } from '../pista';
+import { Volante } from '../volante';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
+import { Parpados } from './parpados';
 import { Rastro } from './rastro';
 import type { Escala, Lectura } from './relojes';
 import { ORILLA_M } from './terreno';
@@ -97,11 +100,14 @@ export interface CuadroManejo {
   corrido: boolean;
   /** Cuánto se pierden el detalle y la quietud hacia las orillas: 0 nada, 1 lo normal, 2 el doble. */
   enfoque: number;
+  /** «Moriste»: lo que se le va la vista; `null` si está despierto. */
+  desmayo?: Vista | null;
 }
 
 export class Dibujo {
   readonly cabina: Cabina;
   readonly cabeza: Cabeza;
+  private readonly volante = new Volante();
   private readonly M: Materiales;
   private readonly chasis: Chasis;
   private readonly rastro: Rastro;
@@ -121,6 +127,7 @@ export class Dibujo {
   });
   private rt: THREE.WebGLRenderTarget | null = null;
   private readonly vistazo = new Vistazo();
+  private readonly parpados = new Parpados();
   private readonly final = new THREE.ShaderMaterial({
     uniforms: { color: { value: null }, hondo: { value: null }, antes: { value: new THREE.Matrix4() }, cuanto: { value: 0 }, ...this.vistazo.foco },
     vertexShader: FINAL_V,
@@ -282,7 +289,8 @@ export class Dibujo {
     }
     V2.copy(EN_RELOJES).project(dentro);
     vistazo.mirar(dt, V, d.lado === 'cofre' || d.modo === 'motor' ? null : V2);
-    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla);
+    // Con la vista quieta, la secuencia es solo el fundido: nada de ver doble.
+    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
   }
 
   cuadro(dt: number, d: CuadroManejo): void {
@@ -303,16 +311,16 @@ export class Dibujo {
       this.hayPrevia = false;
     }
     cabina.ver(d.modo, d.lado === 'cofre');
-    const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
+    const { ejeG } = k;
     const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
     const sucio = k.raspa ? 1 : k.piso === 'pasto' ? 0.9 : k.piso === 'piano' ? 0.5 : 0;
-    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado }, d.movimiento);
+    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado, cuesta: k.punto.cuesta, choque: dt > 0 ? k.choque : null }, d.movimiento);
     this.ponerCarro(k);
     this.rastro.cuadro(dt, k);
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
-    cabina.cuadro(dt, k.ruedasRad * VUELTA_VOLANTE, d.lectura);
+    cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura);
     if ((this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
@@ -390,6 +398,7 @@ export class Dibujo {
     r.clearDepth();
     r.render(this.escena, dentro);
     this.vistazo.dibujar(r);
+    this.parpados.dibujar(r, d.desmayo ?? null, aspecto);
     r.autoClear = true;
     this.van++;
   }
@@ -412,6 +421,7 @@ export class Dibujo {
   saltar(): void {
     this.hayPrevia = false;
     this.vistazo.saltar();
+    this.volante.quieto();
     this.cabeza.calmar();
     this.rastro.saltar();
   }
@@ -423,6 +433,7 @@ export class Dibujo {
     this.rastro.soltar();
     this.final.dispose();
     this.vistazo.soltar();
+    this.parpados.soltar();
     this.cuadroEntero.dispose();
     this.rt?.depthTexture?.dispose();
     this.rt?.dispose();
