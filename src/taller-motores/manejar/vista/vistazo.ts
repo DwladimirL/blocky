@@ -19,12 +19,13 @@ float lejosDelFoco( vec2 p ){
 }`;
 const ORILLA_V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 const ORILLA_F = `
-uniform sampler2D foto; uniform float borra; uniform vec2 sacude; varying vec2 vUv;
+uniform sampler2D foto; uniform float borra; uniform vec2 sacude; uniform float ido; varying vec2 vUv;
 ${LEJOS_DEL_FOCO}
 void main(){
   vec2 k = vec2( ancho, 1.0 );
   float m = lejosDelFoco( vUv );
   m *= mix( ${VISTAZO.lee.toFixed(2)}, 1.0, smoothstep( 0.6, 1.2, length( ( vUv - relojes ) * k * vec2( 0.62, 1.0 ) ) / ${VISTAZO.relojes.toFixed(2)} ) );
+  m = max( m, ido );
   if( m < 0.012 ) discard;
   vec2 d = ( vUv - foco ) * k;
   // Ladearse y cabecear: nada en el centro, todo en la orilla.
@@ -33,7 +34,9 @@ void main(){
   for( int i = 0; i < ORILLA; i ++ ){
     float r = sqrt( ( float( i ) + 0.5 ) / float( ORILLA ) );
     float a = float( i ) * 2.39996;
-    c += texture2D( foto, clamp( vUv + ( va + vec2( cos( a ), sin( a ) ) * r * borra * m ) / k, 0.001, 0.999 ) ).rgb;
+    // Al desmayarse se ve doble, además de borroso.
+    float doble = ido * ( i % 2 == 0 ? 0.016 : - 0.016 );
+    c += texture2D( foto, clamp( vUv + ( va + vec2( doble, 0.0 ) + vec2( cos( a ), sin( a ) ) * r * ( borra + 0.022 * ido ) * m ) / k, 0.001, 0.999 ) ).rgb;
   }
   gl_FragColor = vec4( c / float( ORILLA ), 1.0 );
 }`;
@@ -42,7 +45,7 @@ export class Vistazo {
   /** Lo que comparten los dos pasos: dónde mira, el ancho de la pantalla por cada alto, dónde están los relojes (lejos, si no se ven) y cuánto se nota, de 0 a 2. */
   readonly foco = { foco: { value: new THREE.Vector2(0.5, 0.56) }, ancho: { value: 1.6 }, relojes: { value: new THREE.Vector2(9, 9) }, enfoque: { value: 0 } };
   private readonly paso = new THREE.ShaderMaterial({
-    uniforms: { ...this.foco, foto: { value: null as THREE.Texture | null }, borra: { value: 0 }, sacude: { value: new THREE.Vector2() } },
+    uniforms: { ...this.foco, foto: { value: null as THREE.Texture | null }, borra: { value: 0 }, sacude: { value: new THREE.Vector2() }, ido: { value: 0 } },
     vertexShader: ORILLA_V,
     fragmentShader: ORILLA_F,
     defines: { ORILLA: 8 },
@@ -79,9 +82,10 @@ export class Vistazo {
     else r.value.set(9, 9);
   }
 
-  /** `enfoque`, de 0 a 2; `tiembla`, lo que se sacude la cabina. */
-  cuanto(enfoque: number, velMs: number, tiembla: { y: number; ladea: number }): void {
+  /** `enfoque`, de 0 a 2; `tiembla`, lo que se sacude la cabina; `ido`, de 0 a 1, lo que se le nubla la vista entera a quien se desmaya. */
+  cuanto(enfoque: number, velMs: number, tiembla: { y: number; ladea: number }, ido = 0): void {
     const u = this.paso.uniforms;
+    u.ido!.value = ido;
     const corre = limita((velMs - VISTAZO.desdeMs) / (VISTAZO.hastaMs - VISTAZO.desdeMs), 0, 1) ** 0.8;
     this.foco.enfoque.value = enfoque;
     u.borra!.value = VISTAZO.borra * corre * enfoque;
@@ -89,8 +93,8 @@ export class Vistazo {
   }
 
   dibujar(r: THREE.WebGLRenderer): void {
-    const { borra, sacude } = this.paso.uniforms;
-    if (!this.foto || (borra!.value < 2e-4 && (sacude!.value as THREE.Vector2).lengthSq() < 1e-8)) return;
+    const { borra, sacude, ido } = this.paso.uniforms;
+    if (!this.foto || (borra!.value < 2e-4 && ido!.value < 1e-3 && (sacude!.value as THREE.Vector2).lengthSq() < 1e-8)) return;
     r.copyFramebufferToTexture(this.foto);
     this.cuadro.render(r);
   }

@@ -13,9 +13,10 @@ import { QUIETO_MS, type Marcha, type Suceso } from '../marcha';
 import type { ConfigMotor } from '../modelo';
 import type { GolpeSonido } from '../sintesis';
 import type { SonidoMotor } from '../sonido';
-import { AYUDAS, COLAS, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlanta } from './carro';
+import { AYUDAS, COLAS, COSTADO_M, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlanta } from './carro';
 import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Almacen } from './ajustes';
 import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
+import { Desmayo, mata, vaDerechoA } from './desmayo';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
 import { AgarreATiempo } from './mezcla';
@@ -23,6 +24,7 @@ import { Vibra } from './vibra';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
+import { fuerzaChoque } from './vista/cabeza';
 import { Dibujo, NIVELES, VUELTA_VOLANTE, nivelDe, type Lado, type Modo } from './vista/dibujo';
 import { Mundo } from './vista/mundo';
 import { cuadroAgujas, cuadroFijo, cuadroVivo, escalaDe, type Lectura } from './vista/relojes';
@@ -108,6 +110,7 @@ const HTML = `
 <div class="mj-pedales mj-to"><div class="mj-p fr" id="mj-pf" role="slider" aria-label="Freno" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Freno</span></div><div class="mj-p gas" id="mj-pg" role="slider" aria-label="Gas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Gas</span></div></div>
 <div class="mj-v mj-timon mj-pc mj-solo-manual"><p id="mj-toma" role="status"></p><span aria-hidden="true">Volante</span><div class="mj-eje" aria-hidden="true"><i id="mj-eje"></i></div><span aria-hidden="true">Fuerza</span><div class="mj-eje" aria-hidden="true"><i class="lleno" id="mj-pisa"></i></div></div>
 <section class="mj-v mj-ajustes" id="mj-ajustes" aria-label="Ajustes de Manejar" hidden></section>
+<p class="mj-moriste" id="mj-moriste" role="status"></p>
 <div class="mj-carga" id="mj-carga" role="status"><div><p>Armando la pista… <b>0 %</b></p><div class="mj-m"><i></i></div></div></div>`;
 
 /** El mundo cuesta unos segundos de armar: se hace una vez y se queda para la próxima. */
@@ -143,6 +146,10 @@ export class Manejar {
   private readonly vibra = new Vibra();
   private readonly gatillos = new Gatillos();
   private readonly directo = new MandoHid();
+  /** «Moriste»: por dónde va, lo que le toca sonar y si ya se pisaba algo antes de que saliera el título. */
+  private readonly ido = new Desmayo();
+  private suena: 'hueso' | 'titulo' | null = null;
+  private pisaba = true;
   private lentos = 0;
   /** Lo que pasa entre un cuadro y otro, en promedio, y cuánto se lleva mirando. */
   private entre = 1 / 60;
@@ -171,7 +178,11 @@ export class Manejar {
     conectarNitro(this.$('#mj-nitro'), this.entrada);
     conectarMano(this.$('#mj-mano'), this.entrada);
     // Un dedo en cualquier parte trae los controles de tocar.
-    this.caja.addEventListener('pointerdown', (e) => e.pointerType === 'touch' && this.conMedio('dedos'));
+    this.caja.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.conMedio('dedos');
+      this.ido.salta();
+    });
+    this.entrada.alTeclear = () => void this.ido.salta();
     // El mando se queda con lo último que se le dijo: al irse de la página, se sueltan.
     for (const q of ['pagehide', 'visibilitychange']) (q === 'pagehide' ? window : document).addEventListener(q, () => this.directo.aflojar());
     this.mide = new ResizeObserver(() => this.medir());
@@ -197,6 +208,7 @@ export class Manejar {
     this.$('[data-mj="ajustes"]').setAttribute('aria-expanded', 'false');
     this.pausa = false;
     this.cargando = true;
+    this.volver();
     this.delBanco = casa.m.automatica;
     casa.m.fijar(null);
     casa.m.terminarPrueba();
@@ -257,6 +269,7 @@ export class Manejar {
     const { casa, carro } = this;
     const { m } = casa;
     this.abierto = false;
+    this.volver();
     this.raton.usar(false);
     this.entrada.soltar();
     this.directo.aflojar();
@@ -368,6 +381,8 @@ export class Manejar {
   private accion(a: AccionManejar): void {
     const { casa, carro } = this;
     const { m } = casa;
+    // Desmayado, cualquier botón solo sirve para despertar.
+    if (!this.ido.maneja) return void this.ido.salta();
     if (a === 'ajustes') return this.abrirAjustes(!this.pausa);
     if (!carro || this.pausa) return;
     if (a === 'subir' || a === 'bajar') {
@@ -413,6 +428,47 @@ export class Manejar {
         this.porSalir = true;
       } else m.apagar();
     }
+  }
+
+  // — «Moriste» —
+  private morir(): void {
+    if (!this.ido.empieza()) return;
+    this.caja.classList.add('ido');
+    this.decir('');
+    this.atorado = 0;
+  }
+  /** Lo que toca de la secuencia en este cuadro. */
+  private desmayar(dt: number): void {
+    const { entrada: e, ido } = this;
+    for (const s of ido.avanzar(dt)) {
+      if (s === 'hueso') this.suena = s;
+      else if (s === 'coloca') this.levantar();
+      else if (s === 'titulo') {
+        this.suena = s;
+        this.$('#mj-moriste').textContent = 'moriste';
+        this.caja.classList.add('murio');
+      } else if (s === 'despierta') {
+        this.$('#mj-moriste').textContent = '';
+        this.caja.classList.remove('murio');
+      } else if (s === 'maneja') this.caja.classList.remove('ido');
+    }
+    // Los pedales y la palanca también despiertan, si se aprietan con el título ya puesto: lo que venía pisado no cuenta.
+    const pisa = e.gas > 0.3 || e.freno > 0.3 || e.nitro || Math.abs(e.volante) > 0.6;
+    if (ido.titulo && pisa && !this.pisaba) ido.salta();
+    this.pisaba = pisa || !ido.titulo;
+  }
+  /** En lo negro, el carro queda en la pista, derecho, parado, encendido y en primera. */
+  private levantar(): void {
+    const { m } = this.casa;
+    if (m.estado === 'roto' || m.trenRoto) return this.reparar();
+    this.poner(this.carro!.sM);
+    if (m.estado === 'apagado') m.encender();
+  }
+  private volver(): void {
+    this.ido.termina();
+    this.suena = null;
+    this.$('#mj-moriste').textContent = '';
+    this.caja.classList.remove('ido', 'murio');
   }
 
   private reparar(): void {
@@ -466,6 +522,7 @@ export class Manejar {
       ${desliza('carroceria', 'Ruido de la carrocería', a.carroceria, 'Retumbos del piso, crujidos en los golpes, los frenos, el empujón de cada cambio y el vidrio que vibra. 0 % lo apaga.')}
       ${desliza('cabina', 'Rebote de la cabina', a.cabina, 'Lo que el sonido rebota en los vidrios y el techo. Con las ventanas abajo, más de la mitad se sale. 0 % lo apaga.')}
       ${grupo('movimiento', 'Movimiento de la cabeza', this.nota('movimiento'), [['todo', 'Normal'], ['poco', 'Poco'], ['nada', 'Quieta']])}
+      ${grupo('moriste', 'Choque muy fuerte', this.nota('moriste'), [['true', '«Moriste»'], ['false', 'Solo la sacudida']])}
       ${desliza('enfoque', 'Enfoque de la vista', a.enfoque, 'Nítido y quieto donde miras; hacia las orillas se pierde detalle y se nota más lo que tiembla el carro. Crece con la velocidad. 0 % deja todo nítido.')}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
       ${this.htmlVueltas()}
@@ -505,6 +562,7 @@ export class Manejar {
       if (estado === 'bloqueado') return dentro;
       return `El del freno se pone duro al pisarlo y pulsa con el antibloqueo; el del gas tiembla si las llantas resbalan.${pide}`;
     }
+    if (k === 'moriste') return a.moriste ? 'De frente o durísimo te desmayas, y despiertas en la pista. El carro no se daña y el tiempo de la vuelta sigue corriendo.' : 'La baranda solo te para, por fuerte que pegues.';
     if (k === 'movimiento') return a.movimiento === 'nada' ? 'Para quien se marea: ni se mece ni corre la imagen con la velocidad.' : 'Se va para atrás al acelerar y hacia afuera en la curva.';
     const va = this.segundos > 2 ? ` Venía a ${Math.round(1 / this.entre)} cuadros por segundo.` : '';
     return (a.calidad === 'auto' ? `Baja sola si la máquina no alcanza. Ahora: ${this.dibujo!.nivel + 1} de ${NIVELES.length}, donde 1 es la más alta.` : 'Fija: si va a tirones, baja un escalón.') + va;
@@ -518,7 +576,7 @@ export class Manejar {
       if (k === 'volumen') this.casa.volumen(v);
       else a[k as Ruidos | 'raton' | 'enfoque' | keyof typeof DEL_MANDO] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
-    } else Object.assign(a, { [k]: k === 'automatica' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
+    } else Object.assign(a, { [k]: k === 'automatica' || k === 'moriste' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
     if (k === 'manejo') this.decir('');
     if (k === 'vibra' || k === 'gatillos') void this.conMando(k);
@@ -629,6 +687,7 @@ export class Manejar {
     e.leer(dt, k ? siente(k) : undefined);
     if (this.pausa) this.pintarMando();
     if (this.pausa || !k) return;
+    if (this.ido.activo) this.desmayar(dt);
     acomodar(k, e);
     const lleva = this.casa.c().nitrosoHp > 0;
     // El nitro solo entra a fondo: apretarlo también pisa el gas, y así basta un dedo.
@@ -636,18 +695,26 @@ export class Manejar {
     m.nitroso = lleva && e.nitro;
     k.freno = e.freno;
     k.pideVolante = conGuia(e.volante, guiaVolante(k), GUIAS[a.guia].cuanto);
+    if (!this.ido.maneja) {
+      // Nadie maneja: las llantas trabadas hasta donde llegue, y luego quieto.
+      [k.gas, k.freno, k.mano, k.gira] = [0, 1, Number(this.ido.frena), 1];
+      k.pideVolante = this.ido.frena ? k.volante : 0;
+      m.nitroso = false;
+    }
     if (this.porSalir && m.estado === 'encendido' && m.cambiando <= 0) {
       const g = this.marchaBuena();
       this.porSalir = m.haciaMarcha !== g && !m.pedirMarcha(g);
     }
+    k.choque = null;
     k.avanzar(dt);
+    if (k.choque && a.moriste && mata(k.choque)) this.morir();
     const vuelta = this.reloj!.avanzar(dt, k.sM);
     if (vuelta) this.cierra(vuelta);
     const pide = m.estado === 'encendido' ? 78 + 46 * m.gasReal * Math.min(1, m.rpm / this.casa.c().rpmCorte) : 40;
     this.aceiteC += (pide - this.aceiteC) * Math.min(1, dt / 35);
     this.aguaC += ((m.estado === 'encendido' ? 91 : 40) - this.aguaC) * Math.min(1, dt / 20);
     // Parado contra la baranda, de lado o de espaldas: se dice cómo salir.
-    const mal = (Math.abs(k.desvia) > 1.3 && !m.atras) || (k.gas > 0.4 && m.velMs < 1.2 && m.estado === 'encendido' && !this.porSalir);
+    const mal = !this.ido.activo && (Math.abs(k.desvia) > 1.3 && !m.atras) || (k.gas > 0.4 && m.velMs < 1.2 && m.estado === 'encendido' && !this.porSalir);
     this.atorado = mal ? this.atorado + dt : 0;
     if (this.atorado > 1.6 && m.estado !== 'roto' && !m.trenRoto) this.decir(m.atras ? '¿Atorado? Con + vuelves a primera.' : '¿Atorado? Suelta el gas y baja marcha: es la reversa.', 'Volver a la pista');
   }
@@ -676,16 +743,21 @@ export class Manejar {
     const { carro: k, casa, ajustes: a } = this;
     if (!k || this.pausa || this.cargando) return;
     const { m } = casa;
+    const { ido, suena } = this;
+    this.suena = null;
+    // Un instante antes de un golpe que ya no se salva, las llantas rechinan.
+    const patina = a.moriste && !ido.activo && vaDerechoA(k, k.pista.paredM(k.sM) - COSTADO_M) ? 1 : 0;
+    const raspaMs = patina * Math.min(12, k.rapidezMs);
     casa.sonido.manejar({
       camara: seOyeDesde(a.ventanas, this.modo, this.lado).camara,
       sM: k.sM,
       xM: k.xM,
       velMs: m.velMs,
       atras: m.atras,
-      resbalaDelante: k.resbalaDelante,
-      resbalaAtras: k.resbalaAtras,
-      arrastraDelanteMs: k.arrastraDelanteMs,
-      arrastraAtrasMs: k.arrastraAtrasMs,
+      resbalaDelante: Math.max(k.resbalaDelante, 1.6 * patina),
+      resbalaAtras: Math.max(k.resbalaAtras, 1.6 * patina),
+      arrastraDelanteMs: Math.max(k.arrastraDelanteMs, raspaMs),
+      arrastraAtrasMs: Math.max(k.arrastraAtrasMs, raspaMs),
       rapidezMs: k.rapidezMs,
       deLado: Math.abs(Math.sin(k.derrape)),
       freno: k.freno,
@@ -701,6 +773,11 @@ export class Manejar {
       carroceria: a.carroceria,
       cabina: a.cabina,
       lugar: 1,
+      raspa: k.raspa,
+      choque: k.choque && { fuerza: ido.activo ? 1 : fuerzaChoque(k.choque.deltaMs), lado: k.choque.lado },
+      lejos: ido.ve().lejos,
+      muere: ido.activo,
+      suena,
     });
     this.directo.avanzar(dt);
     if (this.entrada.medio !== 'mando') this.directo.aflojar();
@@ -730,7 +807,7 @@ export class Manejar {
     if (!d || !carro || this.cargando) return;
     const mueve = this.casa.calma() ? 0 : CUANTO_MUEVE[this.ajustes.movimiento];
     const lectura = this.lectura();
-    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque });
+    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque, desmayo: this.ido.activo ? this.ido.ve() : null });
     if (this.pausa) return;
     this.vigilar(dt);
     if (carro.marcha.velMs > 4) this.andando += dt;
