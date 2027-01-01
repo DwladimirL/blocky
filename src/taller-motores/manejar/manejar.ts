@@ -3,6 +3,7 @@
 import './manejar.css';
 import { RatonManejar, hayRaton, type Toma } from '../../entrada/manejar-raton';
 import { EntradaManejar, conectarMano, conectarNitro, conectarPedal, conectarVolante, type AccionManejar, type Medio } from '../../entrada/manejar';
+import type { BotonMando } from '../../entrada/manejar-mando';
 import type { ResultadoMotor } from '../calculo';
 import type { ClaveMicrofono } from '../capas';
 import type { EscenaMotor, Prestamo } from '../escena';
@@ -53,15 +54,8 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`)
 const teclas = (...k: string[]) => `<span class="mj-t">${k.map((x) => `<kbd>${x}</kbd>`).join('')}</span>`;
 const medidor = (id: string, nombre: string, clase = '') => `<div class="mj-f"><span>${nombre}</span><b id="mj-${id}">0 %</b><div class="mj-m"><i class="${clase}" id="mj-${id}-v"></i></div></div>`;
 
-const HTML = `
-<div class="mj-cab">
-  <div><button class="mj-b" data-mj="salir">← Motor</button><div class="mj-v mj-quien" id="mj-quien"></div></div>
-  <div class="mj-seg" role="group" aria-label="Qué se ve">${ORDEN.map((k) => `<button class="mj-b" data-mj="modo" data-k="${k}" aria-pressed="false">${MODOS[k]}</button>`).join('')}</div>
-  <div><button class="mj-b" data-mj="vista"><span><span class="mj-largo">Vista: </span><span id="mj-lado"></span></span> <kbd class="mj-pc">V</kbd></button><button class="mj-b" data-mj="ajustes" aria-expanded="false" aria-controls="mj-ajustes">Ajustes</button></div>
-</div>
-<div class="mj-v mj-tiempo" id="mj-tiempo" role="group" aria-label="Cronómetro de la vuelta"><b id="mj-va">0:00,0</b><span id="mj-contra"></span></div>
-<div class="mj-v mj-dice" id="mj-dice" role="status" hidden><span></span><button class="mj-b" data-mj="volver" hidden></button></div>
-<div class="mj-v mj-teclas mj-pc" id="mj-teclas">${[
+/** Qué hace cada tecla, o cada botón del mando conectado. */
+const AYUDA_TECLAS: readonly (readonly [string, string, string?])[] = [
   [teclas('W', '↑'), 'Acelerar'],
   [teclas('S', '↓'), 'Reducir con control'],
   [teclas('Espacio'), 'Frenar duro y de mano'],
@@ -74,7 +68,30 @@ const HTML = `
   [teclas('M'), 'Modo de manejo'],
   [teclas('B'), 'Carrocería'],
   [teclas('R'), 'Volver a la pista'],
-].map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>H</kbd> la trae.</p></div>
+];
+const AYUDA_MANDO: readonly (readonly [readonly BotonMando[], string, string?])[] = [
+  [['gas'], 'Acelerar'],
+  [['freno'], 'Frenar'],
+  [['mano'], 'Freno de mano: mantén'],
+  [['bajar', 'subir'], 'Bajar y subir marcha'],
+  [['bajar'], 'Parado: reversa'],
+  [['nitro'], 'Nitro: mantén', 'mj-solo-nitro'],
+  [['vista'], 'Vista'],
+  [['carroceria'], 'Carrocería'],
+  [['volver'], 'Volver a la pista'],
+  [['manejo'], 'Modo de manejo'],
+  [['ajustes'], 'Ajustes'],
+];
+
+const HTML = `
+<div class="mj-cab">
+  <div><button class="mj-b" data-mj="salir">← Motor</button><div class="mj-v mj-quien" id="mj-quien"></div></div>
+  <div class="mj-seg" role="group" aria-label="Qué se ve">${ORDEN.map((k) => `<button class="mj-b" data-mj="modo" data-k="${k}" aria-pressed="false">${MODOS[k]}</button>`).join('')}</div>
+  <div><button class="mj-b" data-mj="vista"><span><span class="mj-largo">Vista: </span><span id="mj-lado"></span></span> <kbd class="mj-pc" id="mj-kv">V</kbd></button><button class="mj-b" data-mj="ajustes" aria-expanded="false" aria-controls="mj-ajustes">Ajustes</button></div>
+</div>
+<div class="mj-v mj-tiempo" id="mj-tiempo" role="group" aria-label="Cronómetro de la vuelta"><b id="mj-va">0:00,0</b><span id="mj-contra"></span></div>
+<div class="mj-v mj-dice" id="mj-dice" role="status" hidden><span></span><button class="mj-b" data-mj="volver" hidden></button></div>
+<div class="mj-v mj-teclas mj-pc" id="mj-teclas"></div>
 <p class="mj-lee" id="mj-lee"></p>
 <div class="mj-v mj-tapado" id="mj-tapado" aria-hidden="true" hidden><b id="mj-tm"></b><span><b id="mj-tk"></b> km/h</span></div>
 <canvas class="mj-mini" id="mj-mini" width="520" height="260" aria-hidden="true" hidden></canvas>
@@ -312,6 +329,15 @@ export class Manejar {
   private conMedio(m: Medio): void {
     this.caja.classList.toggle('dedos', m === 'dedos');
     if (m !== this.entrada.medio) this.entrada.medio = m;
+    const mando = m === 'mando';
+    const filas = mando ? [[teclas('Palanca izquierda'), 'Volante'] as const, ...AYUDA_MANDO.map(([b, d, solo]) => [teclas(...b.map((x) => this.entrada.boton(x))), d, solo] as const)] : AYUDA_TECLAS;
+    this.$('#mj-teclas').innerHTML = `${filas.map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>${mando ? this.entrada.boton('ayuda') : 'H'}</kbd> la trae.</p>`;
+    this.$('#mj-kv').textContent = mando ? this.entrada.boton('vista') : 'V';
+    // Al tomar el mando, que se vea qué hace cada botón.
+    if (mando && !this.cargando) {
+      this.$('#mj-teclas').hidden = false;
+      this.andando = 0;
+    }
   }
 
   private toca(que: string, k?: string): void {
@@ -435,13 +461,13 @@ export class Manejar {
     const a = this.ajustes;
     const g = (x: number) => `${x.toFixed(2).replace('.', ',')} g`;
     if (k === 'manejo')
-      return MANEJOS[this.manejo].nota + (this.entrada.medio === 'teclas' ? '' : ` Con ${this.entrada.medio === 'dedos' ? 'los dedos' : 'el mando'} todos se sienten igual: ahí ya pides de a poco.`) + (hayRaton() ? '' : ' «Manual» no se puede aquí: pide un ratón, y este aparato no se lo presta a la página.');
+      return MANEJOS[this.manejo].nota + { teclas: '', dedos: ' Con los dedos todos se sienten igual: ahí ya pides de a poco.', mando: ' Con el mando, «Directo» deja la palanca casi como viene; los otros dos la afinan para que la curva jale lo que empujas, a cualquier velocidad.' }[this.entrada.medio] + (hayRaton() ? '' : ' «Manual» no se puede aquí: pide un ratón, y este aparato no se lo presta a la página.');
     if (k === 'llanta') return a.llanta === 'suya' ? `La que lleva este motor en «Ruedas»: agarra hasta ${g(this.casa.c().agarre)}.` : `${LLANTAS[a.llanta].nota} Agarra hasta ${g(LLANTAS[a.llanta].agarre)}.`;
     if (k === 'carro') return a.carro === 'suyo' ? `${this.suCarro.nombre}. ${this.suCarro.nota}` : CARROS[a.carro].nota;
     if (k === 'ayuda') return AYUDAS[a.ayuda].nota;
     if (k === 'cola') return COLAS[a.cola].nota;
     if (k === 'guia') return GUIAS[a.guia].nota;
-    if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : 'Con Q y E, las levas del mando o los botones − y +.';
+    if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : this.entrada.medio === 'mando' ? `Con ${this.entrada.boton('bajar')} y ${this.entrada.boton('subir')}.` : 'Con Q y E, o los botones − y +.';
     if (k === 'ventanas') return a.ventanas === 'abajo' ? 'Entra entero el sonido del escape.' : 'Los vidrios se comen los agudos: suena más grave y encerrado.';
     if (k === 'movimiento') return a.movimiento === 'nada' ? 'Para quien se marea: ni se mece ni corre la imagen con la velocidad.' : 'Se va para atrás al acelerar y hacia afuera en la curva.';
     const va = this.segundos > 2 ? ` Venía a ${Math.round(1 / this.entre)} cuadros por segundo.` : '';

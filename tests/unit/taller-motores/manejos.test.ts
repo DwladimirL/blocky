@@ -237,16 +237,17 @@ describe('los modos de manejo', () => {
     expect(tarda('piloto', -1)).toBeCloseTo(0.4, 1);
   });
 
-  it('con los dedos o con un mando, los dos modos son el mismo', () => {
-    for (const medio of ['dedos', 'mando'] as const) {
-      const { k } = carro('v8-cruzado', 100, 3);
-      acomodar(k, { modo: 'piloto', medio, mano: 0, volante: 0 });
-      expect([k.dobla, k.manos]).toEqual([null, 1]);
-    }
+  it('con los dedos, los dos modos son el mismo; con teclas o con un mando, «Piloto» no pasa las ruedas de donde más agarran', () => {
     const { k } = carro('v8-cruzado', 100, 3);
+    acomodar(k, { modo: 'piloto', medio: 'dedos', mano: 0, volante: 0 });
+    expect([k.dobla, k.manos]).toEqual([null, 1]);
     const libre = k.alcanzaRad();
-    acomodar(k, { modo: 'piloto', medio: 'teclas', mano: 0, volante: 0 });
-    expect(k.alcanzaRad()).toBeLessThan(libre);
+    for (const medio of ['teclas', 'mando'] as const) {
+      acomodar(k, { modo: 'directo', medio, mano: 0, volante: 0 });
+      expect(k.alcanzaRad()).toBe(libre);
+      acomodar(k, { modo: 'piloto', medio, mano: 0, volante: 0 });
+      expect(k.alcanzaRad()).toBeLessThan(libre);
+    }
     // Quien quita las ayudas quiere el volante entero.
     k.ayuda = 'apagado';
     acomodar(k, { modo: 'piloto', medio: 'teclas', mano: 0, volante: 0 });
