@@ -145,7 +145,7 @@ describe('los frenos', () => {
 });
 
 describe('el empuje', () => {
-  it.each([['v8-cruzado', 4.65], ['v8-biturbo', 4], ['v8-chico', 4.6]] as const)('%s a fondo: subir de marcha no deja hueco, y llega a 100 km/h en menos de %f s', (id, tope) => {
+  it.each([['v8-cruzado', 4.65], ['v8-biturbo', 4], ['v8-chico', 4.6]] as const)('%s a fondo: al subir de marcha el empuje se pierde apenas un momento, y llega a 100 km/h en menos de %f s', (id, tope) => {
     const { k, m } = carro(id);
     let [llega, cambio, tenia, flojo, peor] = [0, -9, 0, 0, 0];
     // Medio segundo para que entre la primera, y a fondo.
@@ -159,7 +159,8 @@ describe('el empuje', () => {
       if (t - cambio < 1.2 && m.tren.empujeG < tenia / 2) peor = Math.max(peor, (flojo += DT));
     }
     expect(cambio).toBeGreaterThan(0);
-    expect(peor).toBeLessThan(0.13);
+    expect(peor).toBeGreaterThan(0.06);
+    expect(peor).toBeLessThan(0.16);
     expect(llega).toBeGreaterThan(3);
     expect(llega).toBeLessThan(tope);
   });

@@ -69,10 +69,10 @@ const GIRO_MAX = 0.6;
 const FRENO_MAX = 3;
 const MANOS = { dobla: 3.2, endereza: 5.5 };
 /**
- * Lo más rápido que giran las ruedas de adelante por lo que hace el volante, en radianes por segundo: unas manos rápidas dan una vuelta y media de volante por segundo, y cada vuelta son unos 27°.
+ * Lo más rápido que giran las ruedas de adelante por lo que hace el volante, en radianes por segundo: unas manos con prisa dan una vuelta de volante por segundo, y cada vuelta son unos 27°.
  * Despacio, donde las ruedas giran mucho, eso manda; rápido, donde giran poco, ni se nota. `calmaS`: lo que tardan las manos en agarrar vuelo y en parar, también despacio.
  */
-const GIRAN = { doblaRadS: 0.7, enderezaRadS: 1.1, calmaS: 0.06, calmaMs: 10 };
+const GIRAN = { doblaRadS: 0.5, enderezaRadS: 1, calmaS: 0.1, calmaMs: 10 };
 /** Lo que rueda la goma, en metros, antes de torcerse del todo y jalar de lado (relaxation length). Despacio, menos: así el carro no se mece sobre sus llantas. */
 const TUERCE = { m: 0.5, aMs2: 0.01 };
 /** Fuera del asfalto agarra esta parte y las ruedas se hunden: frena como esta parte de su peso. */
@@ -90,8 +90,8 @@ const PASA_S = { largo: 0.07, lado: 0.05 };
 const RASPAN = 0.1;
 /** Cuánto más se ladea la carrocería por el par del motor que por la curva: lo aguantan solo los resortes. */
 const MOTOR_LADEA = 6;
-/** Lo que la computadora deja resbalar las ruedas al salir derecho, y hasta qué velocidad. */
-const SALE = { hastaMs: 10, patinaMs: 2.5 };
+/** Lo que la computadora deja resbalar las ruedas al salir derecho y a fondo, hasta qué velocidad, y desde cuánto gas: con menos, sale sin chillar. */
+const SALE = { hastaMs: 10, patinaMs: 2.5, desde: 0.75 };
 /** El antibloqueo suelta y aprieta el freno estas veces por segundo. */
 const ABS_HZ = 11;
 
@@ -402,11 +402,12 @@ export class CarroEnPista {
 
     // — Los pedales, con quien los cuida —
     // Saliendo derecho, la llanta empuja más si resbala un poco: la computadora deja eso y no ahoga el motor.
-    const sale = Math.max(0, 1 - Math.abs(v) / SALE.hastaMs) * Math.max(0, 1 - 3 * Math.abs(this.volante));
+    const sale = Math.max(0, 1 - Math.abs(v) / SALE.hastaMs) * Math.max(0, 1 - 3 * Math.abs(this.volante)) * limita((this.gas - SALE.desde) / (1 - SALE.desde), 0, 1);
     const libre = a.patinaMs === null ? Infinity : Math.max(a.patinaMs, a.patinaMs + (SALE.patinaMs - a.patinaMs) * sale) + a.patinaPorMs * Math.abs(v);
     const meta = Math.min(1 - Math.min(1, pasa / 0.04), limita(1 - (tren.deslizaMs - libre) / 2.5, 0.45, 1));
     this.deja += (meta - this.deja) * Math.min(1, dt / (meta < this.deja ? 0.03 : 0.09));
     m.gas = this.gas * this.deja * (1 - this.traba);
+    [m.pisa, m.curvaG] = [this.gas, Math.abs(this.ladoG) / mu];
     // El antibloqueo frena hasta donde agarran las llantas, y en curva guarda para doblar. Al tope, suelta y aprieta: se siente en el pedal y se oye.
     this.muerde += (this.freno - this.muerde) * Math.min(1, dt / carro.muerdeS);
     const tope = mu * carro.frena * (this.carga + this.aire(v)) * Math.max(0.35, Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(D.parte)) ** 2 * 0.8)));
