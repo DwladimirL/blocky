@@ -12,6 +12,8 @@ const CABECEO_POR_G = 1.7;
 const LADEO_POR_G = 3;
 const MECE_HZ = { cabeceo: 1.5, ladeo: 1.7 };
 const FRENO_MUELLE = 0.32;
+/** De lado se mece menos que de arriba a abajo: las barras que unen las dos ruedas de cada eje y los amortiguadores lo paran antes. */
+const LADEO_FRENA = 1.5;
 const RAD = Math.PI / 180;
 
 export interface Empuje {
@@ -79,7 +81,7 @@ export class PesoCarro {
   avanzar(dt: number, e: Empuje): void {
     const { m } = this;
     this.c.paso(dt, e.ejeG * m.cabeceo * RAD, m.meceHz.cabeceo, m.amortigua);
-    this.l.paso(dt, e.ladoG * m.ladeo * RAD, m.meceHz.ladeo, m.amortigua);
+    this.l.paso(dt, e.ladoG * m.ladeo * RAD, m.meceHz.ladeo, Math.min(0.75, LADEO_FRENA * m.amortigua));
   }
   /** En radianes: positivo levanta la nariz (se sienta), negativo la clava. */
   get cabeceo(): number {

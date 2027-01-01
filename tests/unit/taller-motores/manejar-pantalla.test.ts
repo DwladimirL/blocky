@@ -226,6 +226,28 @@ describe('la cabeza de quien maneja', () => {
     expect(z.indexOf(va)).toBeLessThan(12);
     expect(Math.abs(z[29]! - tras({ ejeG: 0.7 }).z)).toBeLessThan(0.008);
   });
+  it('un toque de lado no la deja meciéndose: se pasa apenas de su sitio y se queda', () => {
+    const c = tras({ velMs: 3 });
+    const x: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      c.avanzar(1 / 60, { ...quieto, velMs: 3, ladoG: 0.3 });
+      x.push(-c.x);
+    }
+    expect(x[119]!).toBeGreaterThan(0.008);
+    expect(Math.max(...x)).toBeLessThan(1.1 * x[119]!);
+    expect(Math.min(...x.slice(20))).toBeGreaterThan(0.85 * x[119]!);
+  });
+  it('despacio mira hacia donde dobla el carro, aunque la pista siga derecha; rápido, hacia la pista; y nunca arranca de golpe', () => {
+    const s = Array.from({ length: Math.floor(pista.largoM) }, (_, i) => i).reduce((a, b) => (Math.abs(pista.punto(b).curva) < Math.abs(pista.punto(a).curva) ? b : a));
+    const doblando = { sM: s, desvia: 0.3, giraRadS: 0.4 };
+    const lento = tras({ ...doblando, velMs: 3 });
+    expect(lento.mira).toBeGreaterThan(0.08);
+    expect(tras({ ...doblando, velMs: 25 }).mira).toBeLessThan(-0.05);
+    const c = tras({ sM: s, velMs: 3 });
+    const antes = c.mira;
+    c.avanzar(1 / 60, { ...quieto, ...doblando, velMs: 3 });
+    expect(Math.abs(c.mira - antes)).toBeLessThan(0.003);
+  });
   it('tiembla más cuanto más corre, y más en pavimento gastado', () => {
     const tiembla = (e: Partial<Siente>) => {
       const c = tras(e);

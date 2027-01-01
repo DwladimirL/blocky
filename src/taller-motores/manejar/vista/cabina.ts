@@ -302,8 +302,9 @@ export class Cabina {
     }
     // La pantalla del centro, sus botones, la consola y la palanca.
     const pc = new THREE.Group();
-    pc.position.set(-0.005, 0.966, 0.69);
-    pc.rotation.set(0.2, 0.2, 0, 'YXZ');
+    // Como en un carro de quien maneja, mira hacia su asiento: gira unos dos tercios de lo que haría falta para verla de frente.
+    pc.position.set(-0.005, 0.972, 0.672);
+    pc.rotation.set(0.21, -0.32, 0, 'YXZ');
     g.add(pc);
     pon(extruir(redondo(0.262, 0.152, 0.012), 0.008, 0.003), M.negro, pc);
     const pp = suelto(pon(new THREE.PlaneGeometry(0.25, 0.14).rotateY(Math.PI), pantalla(this.tCentral), pc));
@@ -331,8 +332,10 @@ export class Cabina {
     }), [4, 4], true), M.ante);
     // Retrovisor.
     const rv = new THREE.Group();
-    rv.position.set(0, 1.262, 0.47);
-    rv.rotation.set(0.1, 0.32, 0, 'YXZ');
+    // Un espejo apunta a la mitad entre los ojos de quien maneja y lo que refleja: el vidrio de atrás.
+    rv.position.set(0.03, 1.264, 0.475);
+    rv.rotation.set(-0.1, -0.3, 0, 'YXZ');
+    rv.scale.setScalar(0.9);
     g.add(rv);
     pon(extruir(redondo(0.236, 0.066, 0.024), 0.018, 0.008, 5), M.plastico, rv);
     const luna = new THREE.ShapeGeometry(redondo(0.232, 0.062, 0.022), 16).rotateY(Math.PI);
@@ -363,10 +366,12 @@ export class Cabina {
       for (const z of rango(1.72, 2.04, 9)) pon(loft([0, 1].map((k) => rango(-0.05, 0.05, 6).map((d): P3 => [en(d, z), y(en(d, z), z) + 0.002 + k * 0.008, z + k * 0.024]))), M.pintura);
       pon(tubo(rango(1.25, 2.52, 20).map((z) => V3(s * 0.62 * (1 - 0.05 * suave(1.9, 2.6, z)), y(0.62, z) + 0.0004, z)), 0.0028, 40, 6), M.fondo);
     }
-    pon(loft(rango(0.8, -0.8, 30).map((x): P3[] => {
-      const b = 0.03 * (x / 0.8) ** 2;
-      return [[x, 0.905 - b, 1.32], [x, 0.9 - b, 1.2], [x, 0.93 - b, 1.12]];
+    // La rejilla al pie del parabrisas: nace metida debajo del tablero y termina debajo del cofre, de lado a lado, para que por ahí nunca se vea el piso.
+    pon(loft(rango(0.87, -0.87, 40).map((x): P3[] => {
+      const [b, c] = [0.03 * (x / 0.8) ** 2, y(Math.min(0.83, Math.abs(x)), 1.27)];
+      return [[x, 0.7, 1.05], [x, 0.885 - b, 1.07], [x, 0.9 - b, 1.13], [x, 0.9 - b, 1.2], [x, c - 0.012, 1.245], [x, c - 0.006, 1.3], [x, 0.7, 1.32]];
     }), [1, 1], true), M.goma);
+    for (const z of [1.145, 1.165, 1.185]) pon(tubo(rango(0.72, -0.72, 30).map((x) => V3(x, 0.902 - 0.03 * (x / 0.8) ** 2, z)), 0.0035, 40, 5), M.fondo);
     for (const [a, b] of [[0.62, 0.02], [-0.05, -0.62]] as const) {
       pon(tubo([V3(a, 0.925, 1.21), V3((a + b) / 2, 0.955, 1.185), V3(b, 0.96, 1.175)], 0.0052, 30, 8), M.goma);
       pon(tubo([V3(a - 0.02, 0.935, 1.24), V3((a + b) / 2 - 0.02, 0.968, 1.2)], 0.006, 16, 8), M.plastico);
