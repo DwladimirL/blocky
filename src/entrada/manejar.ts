@@ -1,6 +1,6 @@
 // Nodo `entrada-controles` · «Manejar» (F21): teclado, mando y dedos → las mismas acciones y los mismos tres ejes: gas y freno de 0 a 1, y volante de −1 (derecha) a 1 (izquierda).
 // Una tecla solo sabe estar o no estar: aquí se vuelve un pie que aprieta y unas manos que giran poco a poco. Al perder el foco o levantar el dedo, todo vuelve a 0.
-import { BOTON, PALANCA, gatillo, mandoDe, nombreBoton, palanca, type BotonMando } from './manejar-mando';
+import { BOTON, PALANCA, gatillo, mandoDe, marcasDe, nombreBoton, palanca, type BotonMando } from './manejar-mando';
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
@@ -273,6 +273,12 @@ export class EntradaManejar {
   /** Cómo se llama ese botón en el mando que se está usando. */
   boton(b: BotonMando): string {
     return nombreBoton(this.idMando, b);
+  }
+
+  /** Si el mando conectado trae gatillos con resistencia. */
+  get gatillosDuros(): boolean {
+    const p = mandoDe(this.mandos());
+    return !!p && marcasDe(p.id) === 'figuras-nuevo';
   }
 
   /** El mando conectado, si sabe temblar. En iPad y en Firefox, ninguno. */
