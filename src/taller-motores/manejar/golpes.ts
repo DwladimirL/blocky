@@ -64,6 +64,8 @@ const LEJOS = 0.6;
 const HUESO = [[0, 0.75], [0.034, 0.5], [0.058, 1], [0.097, 0.4]] as const;
 const RONCA: readonly Banda[] = [['alto', 60, 0.7], ['campana', 120, 1.1, 6], ['campana', 260, 1.2, 3], ['bajo', 520, 0.7]];
 
+const PITO = { nivel: 0.13, cuenta: { hz: 740, s: 0.13 }, ya: { hz: 1480, s: 0.42 } } as const;
+
 export class VozGolpes {
   /** Lo que raspa y pega, en cada oído; y lo que solo está en la cabeza de quien maneja: el hueso y el título. */
   izq = 0;
@@ -135,6 +137,22 @@ export class VozGolpes {
   anuncia(): void {
     this.tTitulo = 0;
   }
+  /** La cuenta de la salida: tres pitos iguales, y al soltar, uno más agudo y más largo. */
+  pita(ya: boolean): void {
+    this.tPito = 0;
+    this.pito = ya ? PITO.ya : PITO.cuenta;
+  }
+  private tPito = -1;
+  private pito: { hz: number; s: number } = PITO.cuenta;
+  private pitar(): void {
+    const t = this.tPito++ / this.fs;
+    const { hz, s } = this.pito;
+    if (t > s) return void (this.tPito = -1);
+    const w = 2 * Math.PI * hz * t;
+    const y = PITO.nivel * Math.min(1, t * 250, (s - t) * 40) * (Math.sin(w) + 0.25 * Math.sin(3 * w));
+    this.dentroIzq += y;
+    this.dentroDer += y;
+  }
 
   paso(): void {
     const { fs } = this;
@@ -149,6 +167,7 @@ export class VozGolpes {
     }
     if (this.tHueso >= 0) this.crujir();
     if (this.tTitulo >= 0) this.zumbar();
+    if (this.tPito >= 0) this.pitar();
   }
 
   private lamina(): void {

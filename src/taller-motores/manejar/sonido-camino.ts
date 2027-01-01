@@ -6,6 +6,7 @@ import { SeAleja, VozGolpes } from './golpes';
 import { LUGARES_CAMINO, SONIDO_MS, ecoDe, type Camino, type ClaveLugar } from './lugares';
 import { VozLlantas, type EstadoLlantas } from './llantas';
 import { CedeSitio, RespuestaCabina } from './mezcla';
+import { VozPasa, type PorPasar } from './pasa';
 import { SalaEco } from './sala';
 import { carroEn, directo, frenteAViga, orejaDe, rebotes, type ClaveCamara, type Llegada } from './oido';
 
@@ -33,6 +34,8 @@ export interface EstadoCamino {
   /** Lo que pisan las ruedas de la orilla, y el golpe de la suspensión que llega en este aviso, de 0 a 1. */
   piso?: EstadoLlantas['piso'];
   golpe?: number;
+  /** Lo que está por pasar junto al carro: cada cosa, en un solo aviso. */
+  pasan?: readonly PorPasar[];
   /** El empujón que entró de golpe en este aviso, de 0 a 1, y lo gastado del asfalto: 1 es nuevo. */
   patada?: number;
   gastado?: number;
@@ -51,7 +54,7 @@ export interface EstadoCamino {
   /** «Moriste»: lo lejos que se oye todo, de 0 a 1, y lo que toca sonar en este aviso. Con `muere`, el golpe suena entero aunque la carrocería esté en 0. */
   lejos?: number;
   muere?: boolean;
-  suena?: 'hueso' | 'titulo' | null;
+  suena?: 'hueso' | 'titulo' | 'cuenta' | 'ya' | null;
 }
 
 export const CAMINO_QUIETO: EstadoCamino = { camara: 'atras', sM: 0, xM: 0, velMs: 0, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, ladoG: 0, motor: 1, llantas: 1, lugar: 1 };
@@ -131,6 +134,8 @@ export class SonidoCamino {
   private cruje = 0;
   private readonly golpes: VozGolpes;
   private readonly aleja: SeAleja;
+  private readonly pasa: VozPasa;
+  private lugar: ClaveLugar | null = null;
   private pega = 0;
   /** Lo que jalaba la curva hace un aviso. */
   private ladoAntes = 0;
@@ -165,6 +170,7 @@ export class SonidoCamino {
     this.eco = new SalaEco(fs);
     this.golpes = new VozGolpes(fs);
     this.aleja = new SeAleja(fs);
+    this.pasa = new VozPasa(fs);
     const n = 2 ** Math.ceil(Math.log2(fs * 1.2));
     this.a = new Linea(n);
     this.b = new Linea(n);
@@ -189,10 +195,12 @@ export class SonidoCamino {
     this.carroceria.cruje(Math.max(golpe, 1.6 * (Math.abs(e.ladoG - this.ladoAntes) - 0.12)));
     this.ladoAntes = e.ladoG;
     this.carroceria.patada(e.patada ?? 0);
+    this.pasa.fijar(e.velMs, e.piso === 'pasto', Math.sign(e.xM), e.camara === 'orilla' ? [] : (e.pasan ?? []));
     this.golpes.raspa(e.raspa ?? 0, e.velMs, sitio === 'tunel' ? 1 : 0);
     if (e.choque) this.golpes.pega(e.choque.fuerza, e.choque.lado);
     if (e.suena === 'hueso') this.golpes.cruje();
     else if (e.suena === 'titulo') this.golpes.anuncia();
+    else if (e.suena) this.golpes.pita(e.suena === 'ya');
   }
 
   /** Entra el motor y sale lo que se oye, sobre las mismas muestras. */
@@ -213,6 +221,11 @@ export class SonidoCamino {
     this.x += (m.xM - this.x) * Math.min(1, dt * 10);
     const sitio = this.camino.en(this.s);
     const l = LUGARES_CAMINO[sitio.lugar];
+    if (sitio.lugar !== this.lugar) {
+      // Solo cuenta quien la cruza andando: a media sala lo pusieron ahí.
+      if (this.lugar && sitio.dentroM < 6 && (sitio.lugar === 'tunel') !== (this.lugar === 'tunel')) this.pasa.boca(this.v, sitio.lugar === 'tunel');
+      this.lugar = sitio.lugar;
+    }
     if (l.juntaCadaM !== null) {
       const junta = (s: number) => Math.floor((s - sitio.desdeM) / l.juntaCadaM!);
       if (junta(this.s) !== junta(antes)) this.llantas.junta();
@@ -267,10 +280,11 @@ export class SonidoCamino {
   }
 
   private tramo(izq: Float32Array, der: Float32Array, desde: number, hasta: number): void {
-    const { llantas, a, b, viajes, sale, eco, apaga, viento, carroceria, vidrio, sitio, cuarto, golpes, aleja } = this;
+    const { llantas, a, b, viajes, sale, eco, apaga, viento, carroceria, vidrio, sitio, cuarto, golpes, aleja, pasa } = this;
     const lejos = this.meta.lejos ?? 0;
     const orilla = this.meta.camara === 'orilla';
     const kRueda = porTramo(this.meta.camara === 'cabina' ? 1600 : 16000, this.fs);
+    const oye = (this.sopla > 1e-3 || this.cruje > 1e-3) && pasa.suena;
     for (let i = desde; i < hasta; i++) {
       llantas.paso();
       apaga.i += (llantas.izq * this.rueda - apaga.i) * kRueda;
@@ -287,6 +301,11 @@ export class SonidoCamino {
       eco.paso(x * this.envia, y * this.envia);
       let oi = sale[0]! + eco.izq * this.suelta;
       let od = sale[1]! + eco.der * this.suelta;
+      if (oye) {
+        pasa.paso();
+        oi += pasa.afuera[0]! * this.sopla;
+        od += pasa.afuera[1]! * this.sopla;
+      }
       if (this.cierra > 1e-3) {
         oi += (vidrio[0].paso(oi + SUSURRO) - oi) * this.cierra;
         od += (vidrio[1].paso(od + SUSURRO) - od) * this.cierra;
@@ -300,6 +319,10 @@ export class SonidoCamino {
         carroceria.paso(0.5 * (x + y));
         oi += carroceria.izq * this.cruje;
         od += carroceria.der * this.cruje;
+      }
+      if (oye) {
+        oi = pasa.tapados(oi + pasa.grava[0]! * this.cruje, 0) + pasa.presion * this.sopla;
+        od = pasa.tapados(od + pasa.grava[1]! * this.cruje, 1) + pasa.presion * this.sopla;
       }
       if (this.rebota > 1e-3) {
         cuarto.paso(oi, od);

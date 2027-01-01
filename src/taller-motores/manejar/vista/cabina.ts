@@ -414,6 +414,14 @@ export class Cabina {
     this.guantes.jalar(sube ? 1 : 0);
   }
 
+  /** Lo que va girado el volante, y si una mano está jalando una leva. */
+  get giro(): number {
+    return -this.gira.rotation.z;
+  }
+  get jala(): boolean {
+    return this.toca[0] > 0 || this.toca[1] > 0;
+  }
+
   /** `giro`: lo que va girado el volante, en radianes, positivo a la izquierda. */
   cuadro(dtS: number, giro: number, d: Lectura): void {
     // Quien maneja mira hacia Z: girar a la izquierda es a favor de su Z negativa.
