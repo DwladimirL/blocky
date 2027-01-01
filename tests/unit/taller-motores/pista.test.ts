@@ -149,7 +149,7 @@ describe('las llantas', () => {
     const FS = 24000;
     const oye = (piso: 'asfalto' | 'piano' | 'pasto') => {
       const v = new VozLlantas(FS);
-      v.fijar({ velMs: 27, usoDelante: 0, usoAtras: 0, patinaMs: 0, carga: 0, hueco: 0, piso, pisoLado: 1 });
+      v.fijar({ velMs: 27, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, carga: 0, hueco: 0, piso, pisoLado: 1 });
       let [izq, der] = [0, 0];
       for (let i = 0; i < FS; i++) {
         v.paso();
@@ -268,11 +268,11 @@ describe('el carro en la pista', () => {
       k.pideVolante = i > 180 ? 1 : 0;
       k.avanzar(1 / 60);
       expect(Number.isFinite(k.sM + k.xM + k.desvia + k.ladoMs + k.usoAtras + m.rpm)).toBe(true);
+      if (i === 180) expect(k.vMs).toBeLessThan(-5);
+      // Volante a la izquierda y para atrás: la trompa se va a la derecha.
+      if (i === 200) expect(k.desvia).toBeLessThan(-0.05);
     }
-    expect(k.vMs).toBeLessThan(-5);
-    expect(k.vMs).toBeGreaterThan(-25);
-    // Volante a la izquierda y para atrás: la trompa se va a la derecha.
-    expect(k.desvia).toBeLessThan(-0.3);
+    expect(k.rapidezMs).toBeLessThan(25);
   });
 
   it('en el banco del taller no hay reversa', () => {

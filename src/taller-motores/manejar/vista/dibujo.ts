@@ -43,7 +43,7 @@ const DE_CALIDAD: Record<Exclude<Calidad, 'auto'>, number> = { alta: 0, media: 2
 /** Lo que la cámara tarda en cerrar: de ahí lo corrido que se ve todo. */
 const OBTURADOR_S = 1 / 95;
 const EXPOSICION = 0.87;
-const CAMPO = { quieto: 58, rapido: 68 };
+const CAMPO = { quieto: 58, rapido: 69, porG: 3.2 };
 /** Dónde queda el motor en el carro, y lo más que puede ocupar: los muy grandes se encogen para caber. */
 const MOTOR = { z: 1.43, bajo: 0.2, ancho: 0.84, alto: 0.72, largo: 0.92, escala: 0.122 } as const;
 
@@ -262,7 +262,9 @@ export class Dibujo {
     }
     cabina.ver(d.modo, d.lado === 'cofre');
     const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
-    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia }, d.movimiento);
+    const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
+    const sucio = k.raspa ? 1 : k.piso === 'pasto' ? 0.9 : k.piso === 'piano' ? 0.5 : 0;
+    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1 }, d.movimiento);
     this.ponerCarro(k);
     this.ponerOjo(d);
 
@@ -279,8 +281,9 @@ export class Dibujo {
     }
 
     // — Las cámaras: con la velocidad se abre el campo, y en pantallas paradas también —
-    const quiere = CAMPO.quieto + (CAMPO.rapido - CAMPO.quieto) * Math.min(1, Math.abs(v) / 75) ** 1.3 * d.movimiento;
-    this.campo += (quiere - this.campo) * Math.min(1, dt * 3);
+    // Al frenar se cierra y al salir se abre: el empujón se ve, además de sentirse en la cabeza.
+    const quiere = CAMPO.quieto + ((CAMPO.rapido - CAMPO.quieto) * Math.min(1, Math.abs(v) / 75) ** 1.3 + CAMPO.porG * Math.max(-1.5, Math.min(1.2, ejeG))) * d.movimiento;
+    this.campo += (quiere - this.campo) * Math.min(1, dt * 4.5);
     const aspecto = this.medida.x / this.medida.y;
     const campo = Math.max(this.campo, Math.min(88, (Math.atan(Math.tan((36 * Math.PI) / 180) / aspecto) * 360) / Math.PI));
     for (const c of [camara, dentro]) {
