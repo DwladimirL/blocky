@@ -494,7 +494,14 @@ async function nueva(navegador, viewport, mas = {}) {
     // «Manual»: un clic en la pista le da el ratón al volante; soltarlo pone todo en 0. Sin toque: el navegador de pruebas, con toque, dice que no hay ratón.
     {
       const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block', hasTouch: false });
-      await p.addInitScript(() => localStorage.setItem('blocky.motores.manejar', JSON.stringify({ manejo: 'manual' })));
+      await p.addInitScript(() => {
+        localStorage.setItem('blocky.motores.manejar', JSON.stringify({ manejo: 'manual' }));
+        // Un mando sin cable de mentira, para hablarle directo.
+        const oidos = [];
+        const d = { opened: true, vendorId: 0x054c, productId: 0x0ce6, collections: [{ outputReports: [{ reportId: 0x31 }] }], open: async () => {}, sendReport: async () => void (window.__mandado = (window.__mandado ?? 0) + 1), addEventListener: (_, f) => oidos.push(f) };
+        window.__dice = (b) => oidos.forEach((f) => f({ reportId: 0x31, data: new DataView(Uint8Array.from({ length: 77 }, (_, i) => b[i - 1] ?? 0).buffer) }));
+        Object.defineProperty(navigator, 'hid', { value: { getDevices: async () => [], requestDevice: async () => [d], addEventListener() {} } });
+      });
       await p.goto(URL);
       await p.click('[data-a=manejar]');
       await p.waitForFunction(() => document.querySelector('#mj-carga')?.hidden, null, { timeout: 90000 });
@@ -515,7 +522,19 @@ async function nueva(navegador, viewport, mas = {}) {
       });
       afirmar(await pasa(() => document.querySelector('#mj-gas').textContent === '100 %' && /R2.*Acelerar.*Opciones/.test(document.querySelector('#mj-teclas').textContent), 8000), 'un mando acelera con su gatillo y la ayuda dice sus botones');
       await p.evaluate(() => (window.__mando.buttons[9] = { pressed: true, value: 1 }));
-      afirmar(await pasa(() => !document.querySelector('#mj-ajustes').hidden && document.querySelector('[name=mj-vibra][value=true]')?.checked && document.querySelector('[name=mj-gatillos][value=false]')?.checked, 8000), 'su botón abre los ajustes, con la vibración puesta y los gatillos sin permiso todavía');
+      afirmar(await pasa(() => !document.querySelector('#mj-ajustes').hidden && document.querySelector('[name=mj-vibra][value=false]')?.checked && document.querySelector('[name=mj-gatillos][value=false]')?.checked, 8000), 'su botón abre los ajustes: sin permiso todavía, ni vibra ni lleva los gatillos duros');
+      await p.evaluate(() => (window.__mando.buttons = window.__mando.buttons.map(() => ({ pressed: false, value: 0 }))));
+      const barra = (q) => `document.querySelector('[data-viva=gasMando]').style.getPropertyValue('${q}')`;
+      await p.click('.mj-op label:has([name=mj-gatillos][value=true])', { timeout: 20000 });
+      // Sin cable, desde aquí el navegador se queda con lo último que entendió: lo que se aprieta solo llega directo.
+      afirmar(await pasa(() => document.querySelector('[name=mj-vibra][value=true]').checked && document.querySelector('[name=mj-gatillos][value=true]').checked && /^Listo/.test(document.querySelector('[data-nota=gatillos]').textContent), 8000), 'con un solo permiso quedan la vibración y los gatillos');
+      await p.evaluate(() => window.__dice([128, 128, 128, 128, 0, 128, 0, 8, 0, 0]));
+      afirmar(await pasa(`Math.abs(${barra('--crudo')} - 0.5) < 0.01 && ${barra('--llega')} > 0.2 && ${barra('--llega')} < 0.4`, 8000), 'y el mando sigue respondiendo: a medio gatillo, en Ajustes se ve que llega menos de la mitad');
+      await p.fill('[name=mj-gasMando]', '200');
+      afirmar(await pasa(`${barra('--llega')} > 0.5`, 8000), 'con más sensibilidad llega más');
+      await p.evaluate(() => window.__dice([128, 128, 128, 128, 0, 255, 0, 8, 0, 0]));
+      await p.evaluate(() => document.querySelector('#mj-ajustes [data-mj=ajustes]').click());
+      afirmar((await pasa(() => document.querySelector('#mj-gas').textContent === '100 %', 8000)) && (await pasa(() => window.__mandado > 0, 8000)), 'y manejando acelera a fondo con los gatillos puestos');
       await ctx.close();
     }
 
