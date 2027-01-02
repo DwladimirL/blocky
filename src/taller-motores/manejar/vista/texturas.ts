@@ -341,6 +341,16 @@ export function pino(s: number): THREE.Texture {
       x.moveTo(W / 2, H);
       x.lineTo(W / 2, 90);
       x.stroke();
+      // Lo tupido de adentro: pegado al tronco no se ve el cielo entre rama y rama.
+      x.fillStyle = 'hsl(104,24%,8%)';
+      x.beginPath();
+      x.moveTo(W / 2, 84);
+      for (const l of [1, -1])
+        for (let i = 0; i <= 20; i++) {
+          const f = l > 0 ? i / 20 : 1 - i / 20;
+          x.lineTo(W / 2 + l * (4 + 92 * f ** 0.82), 84 + (H - 84 - 46) * f);
+        }
+      x.fill();
       const raya = (x0: number, y0: number, cx: number, cy: number, x1: number, y1: number) => {
         x.beginPath();
         x.moveTo(x0, y0);
