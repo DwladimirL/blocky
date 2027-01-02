@@ -36,6 +36,8 @@ export interface AjustesManejar {
   /** Tu mejor vuelta corre a tu lado, transparente; y la cuenta regresiva antes de salir. */
   fantasma: boolean;
   cuenta: boolean;
+  /** Del espejo cuelga un pistón chico que se mece con lo que jala el carro. */
+  colgante: boolean;
   /** El mando tiembla con los golpes, los frenos y el agarre. */
   vibra: boolean;
   /** Los gatillos se ponen duros y avisan, en el mando que los trae. De fábrica no: el navegador pide permiso. */
@@ -51,7 +53,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', enfoque: 1, moriste: true, fantasma: true, cuenta: true, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', enfoque: 1, moriste: true, fantasma: true, cuenta: true, colgante: true, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -85,6 +87,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     moriste: v.moriste !== false,
     fantasma: v.fantasma !== false,
     cuenta: v.cuenta !== false,
+    colgante: v.colgante !== false,
     vibra: v.vibra !== false,
     gatillos: v.gatillos === true,
     ventanas: uno(v.ventanas, ['arriba', 'abajo'], n.ventanas),

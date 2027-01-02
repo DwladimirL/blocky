@@ -2,7 +2,7 @@
 // Una tecla solo sabe estar o no estar: aquí se vuelve un pie que aprieta y unas manos que giran poco a poco. Al perder el foco o levantar el dedo, todo vuelve a 0.
 import { BOTON, PALANCA, SENSIBLE_NORMAL, gatillo, mandoDe, marcasDe, nombreBoton, palanca, type Apretado, type BotonMando, type Sensible } from './manejar-mando';
 
-export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
+export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes' | 'repite';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
 type Tecla = 'gas' | 'fondo' | 'freno' | 'mano' | 'izquierda' | 'derecha' | 'nitro';
 export type Medio = 'teclas' | 'mando' | 'dedos';
@@ -41,6 +41,8 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyR: 'volver',
   KeyT: 'encender',
   KeyM: 'manejo',
+  // J, de «jugada»: la que se vuelve a ver.
+  KeyJ: 'repite',
   // F, como al probar en el juego; N, por la palabra.
   KeyF: 'nitro',
   KeyN: 'nitro',
@@ -50,7 +52,7 @@ const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'fondo', 'freno', '
 const esTecla = (a: AccionManejar | Tecla): a is Tecla => MANTIENE.has(a);
 
 /** Los botones del mando que hacen algo una vez; los demás se mantienen. */
-const DE_UNA: readonly (AccionManejar & BotonMando)[] = ['subir', 'bajar', 'vista', 'carroceria', 'volver', 'ajustes', 'ayuda', 'manejo'];
+const DE_UNA: readonly (AccionManejar & BotonMando)[] = ['subir', 'bajar', 'vista', 'carroceria', 'volver', 'ajustes', 'ayuda', 'manejo', 'repite'];
 
 /** Lo rápido que llega cada cosa a donde la piden las teclas, en recorridos por segundo: al apretar y al soltar. */
 const PRISA = { gas: [6, 12], freno: [5, 14], volante: [3.4, 6.5] } as const;

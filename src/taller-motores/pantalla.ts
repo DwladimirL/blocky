@@ -1152,7 +1152,8 @@ export class Pantalla {
     const manejar = this.manejar?.abierto ? this.manejar : null;
     if (manejar) manejar.avanzar(dt);
     else m.avanzar(dt);
-    const sucesos = [...m.sacarSucesos(), ...extra];
+    // En la repetición, el motor que se oye es el de hace un rato.
+    const sucesos = manejar?.repitiendo ? manejar.sucedio : [...m.sacarSucesos(), ...extra];
     manejar?.sucesos(sucesos);
     for (const s of sucesos) {
       if (AL_MEDIR[s]) this.medidor.marcar(t, AL_MEDIR[s]);
@@ -1163,7 +1164,7 @@ export class Pantalla {
         this.avisarRoto('¡Tronó la transmisión!');
       } else if (s === 'no-enciende') this.decir('Gira pero no enciende: mira los avisos.');
     }
-    const suenan = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
+    const suenan = this.sensacion.avanzar(dt, manejar?.repitiendo ?? m, this.c, this.r, sucesos);
     const golpes = manejar ? manejar.aTiempo(suenan, dt) : suenan;
     const e = this.sensacion.estado;
     // El anti-lag quema mezcla en el escape: mientras trabaja, sale fuego aunque el modo llamas esté apagado.

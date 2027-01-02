@@ -127,6 +127,13 @@
 .mj-carga > div { width: min(320px, 80%); }
 .mj-carga p { margin: 0 0 10px; font-size: 17px; } .mj-carga b { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 
+/* La repetición: todo lo de manejar se quita y queda su propia barra. */
+#mj.repite > :not(.mj-repite) { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
+.mj-repite { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 8px 8px 8px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.mj-repite[hidden] { display: none; }
+.mj-repite b { font: 600 16px/20px var(--font-body); }
+.mj-repite > span { min-width: 92px; font: 600 15px/20px var(--font-data); font-variant-numeric: tabular-nums; color: var(--hud-muted); }
+
 /* «Moriste»: lo escrito y los controles se van con la vista, y en lo negro queda solo el título. */
 #mj > * { transition: opacity 0.5s; }
 #mj.ido > :not(.mj-moriste) { opacity: 0; pointer-events: none; }
