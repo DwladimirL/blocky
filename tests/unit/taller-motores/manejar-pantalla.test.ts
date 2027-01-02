@@ -179,7 +179,7 @@ describe('relojes según el motor', () => {
       const e = escalaDe(c, r);
       expect(e.rpmMax * 1000, f.id).toBeGreaterThan(c.rpmCorte);
       expect(e.kmhMax, f.id).toBeGreaterThan(topeMs(c, r) * 3.6);
-      for (const n of [e.rpmMax / e.rpmPaso, e.kmhMax / e.kmhPaso]) {
+      for (const n of [e.rpmMax / e.rpmPaso, e.velMax / e.velPaso]) {
         expect(Math.abs(n - Math.round(n)), f.id).toBeLessThan(1e-9);
         expect(n, f.id).toBeGreaterThanOrEqual(5);
         expect(n, f.id).toBeLessThanOrEqual(20);

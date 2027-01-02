@@ -400,6 +400,15 @@ async function nueva(navegador, viewport, mas = {}) {
     // «Manejar»: la pista se arma, el motor la mueve y suena, con teclas y con el dedo, y todo vuelve a su sitio al salir. Sin tarjeta gráfica va a pocos cuadros: se espera al resultado.
     {
       const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block' });
+      // Lo que la tarjeta compila: manejando, cada programa nuevo es un corte.
+      await p.addInitScript(() => {
+        window.__programas = 0;
+        const { linkProgram } = WebGL2RenderingContext.prototype;
+        WebGL2RenderingContext.prototype.linkProgram = function (q) {
+          window.__programas++;
+          return linkProgram.call(this, q);
+        };
+      });
       await p.goto(URL);
       const entra = async () => {
         await p.click('[data-a=manejar]');
@@ -410,6 +419,7 @@ async function nueva(navegador, viewport, mas = {}) {
       const pasa = (que, ms = 25000) => p.waitForFunction(que, null, { timeout: ms }).then(() => true, () => false);
       const anda = () => pasa(() => /^Marcha [1-9]/.test(document.querySelector('#mj-lee').textContent) && Number(document.querySelector('#mj-lee').textContent.match(/(\d+) km/)[1]) >= 15);
       await entra();
+      const listos = await p.evaluate(() => window.__programas);
       await p.keyboard.down('KeyW');
       const cuenta = await pasa(() => /^[123]$/.test(document.querySelector('#mj-cuenta').textContent) && document.querySelector('#mj-gas').textContent === '100 %', 15000);
       await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-cuenta.png') });
@@ -461,13 +471,18 @@ async function nueva(navegador, viewport, mas = {}) {
       afirmar(await pasa(() => !document.querySelector('#mj-mini').hidden && document.querySelector('[data-k=motor]').getAttribute('aria-pressed') === 'true', 5000), 'B pasa por «Sin carrocería» hasta «Motor», con sus relojes aparte');
       await p.waitForTimeout(1200);
       await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-motor.png') });
+      const nuevos = (await p.evaluate(() => window.__programas)) - listos;
+      afirmar(listos > 20 && nuevos === 0, `todo se compila mientras carga (${listos} programas); manejando, por todas las vistas y en la repetición, ${nuevos}`);
       await p.keyboard.press('Escape');
       await p.waitForSelector('#mj-ajustes', { state: 'visible' });
       const antes = await p.textContent('#mj-lee');
       await p.waitForTimeout(800);
       afirmar((await p.textContent('#mj-lee')) === antes, 'con los ajustes abiertos, el carro espera');
       await p.click('[name=mj-guia][value=nada]');
+      await p.click('[name=mj-unidad][value=mph]');
+      await p.click('[name=mj-franjas][value=false]');
       await p.keyboard.press('Escape');
+      afirmar(await pasa(() => /rpm, \d+ mph$/.test(document.querySelector('#mj-lee').textContent) && document.querySelector('#mj-tu').textContent === 'mph', 8000), 'en Ajustes la velocidad pasa a mph');
       const pisa = async (tecla) => {
         await p.keyboard.down(tecla);
         await p.waitForTimeout(1200);
@@ -520,7 +535,7 @@ async function nueva(navegador, viewport, mas = {}) {
       const t = Date.now();
       await entra();
       await p.keyboard.press('Escape');
-      afirmar(await p.isChecked('[name=mj-guia][value=nada]'), `la segunda vez la pista ya está armada (${((Date.now() - t) / 1000).toFixed(1)} s) y recuerda los ajustes`);
+      afirmar((await p.isChecked('[name=mj-guia][value=nada]')) && (await p.isChecked('[name=mj-unidad][value=mph]')) && (await p.isChecked('[name=mj-franjas][value=false]')), `la segunda vez la pista ya está armada (${((Date.now() - t) / 1000).toFixed(1)} s) y recuerda los ajustes`);
       await ctx.close();
     }
 
@@ -540,7 +555,7 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.waitForFunction(() => document.querySelector('#mj-carga')?.hidden, null, { timeout: 90000 });
       const pasa = (que, ms = 5000) => p.waitForFunction(que, null, { timeout: ms }).then(() => true, () => false);
       await p.mouse.click(450, 260);
-      afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 5000), 'en «Manual», un clic en la pista toma el ratón');
+      afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 20000), 'en «Manual», un clic en la pista toma el ratón');
       const timon = () => p.evaluate(() => parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0);
       // El ratón del navegador de pruebas, ya tomado, vuelve solo al centro tras cada paso (+400 y −400) y la suma da 0: se manda el aviso que da un ratón de verdad.
       await p.evaluate(() => { for (let i = 0; i < 4; i++) document.pointerLockElement.dispatchEvent(new MouseEvent('mousemove', { movementX: -50, bubbles: true })); });

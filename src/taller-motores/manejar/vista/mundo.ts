@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { PIANO_M } from '../carro';
 import { META_M } from '../cronometro';
 import { ANCHO_M, type Pista, type PuntoPista } from '../pista';
-import { marcas } from '../orilla';
+import { franjas, marcas } from '../orilla';
+import { Franjas } from './franjas';
 import { Senales } from './senales';
 import { BARRANCO_M, ORILLA_M, Terreno, enPista } from './terreno';
 import * as X from './texturas';
@@ -37,19 +38,24 @@ interface Tramo {
 }
 
 /**
- * Lo que el asfalto lleva pintado y pegado, y que pasa rápido debajo del carro: la raya del centro, cortada y gastada; las juntas de brea de lado a lado; y las marcas de las frenadas, en pares, más y más
+ * Lo que el asfalto lleva pintado y pegado, y que pasa rápido debajo del carro: la raya del centro, cortada cada 6 m y gastada; los remiendos de otra mezcla; las juntas de brea de lado a lado; y las marcas de las frenadas, en pares, más y más
  * negras hacia la curva. De lejos cada una se desvanece en vez de titilar: cuenta lo que cubre del punto.
  */
 const DE_CERCA = `
             { float l = ( 0.5 - vLargo.x ) * ${ANCHO_M.toFixed(1)}; float s = vLargo.y * ${X.MANCHAS_M.toFixed(1)};
               float wl = max( fwidth( l ), 1e-4 ); float ws = max( fwidth( s ), 1e-4 );
-              float raya = clamp( ( 0.06 - abs( l ) ) / wl + 0.5, 0.0, 1.0 ) * min( 1.0, 0.12 / wl );
-              float corte = fract( s / 9.0 ) * 9.0;
-              raya *= smoothstep( 0.0, max( ws, 0.05 ), corte ) * ( 1.0 - smoothstep( 3.0, 3.0 + max( ws, 0.05 ), corte ) );
-              diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.61, 0.58 ), raya * clamp( 0.25 + 0.75 * mancha, 0.0, 0.9 ) );
-              float c = floor( s / 12.0 );
-              float donde = ( c + 0.15 + 0.7 * alAzar( vec2( c, 3.0 ) ) ) * 12.0;
-              float junta = clamp( ( 0.025 - abs( s - donde - 0.02 * sin( l * 2.3 + c ) ) ) / ws + 0.5, 0.0, 1.0 ) * min( 1.0, 0.05 / ws ) * step( 0.4, alAzar( vec2( c, 11.0 ) ) );
+              float raya = clamp( ( 0.07 - abs( l ) ) / wl + 0.5, 0.0, 1.0 ) * min( 1.0, 0.14 / wl );
+              float corte = fract( s / 6.0 ) * 6.0;
+              raya *= smoothstep( 0.0, max( ws, 0.05 ), corte ) * ( 1.0 - smoothstep( 2.4, 2.4 + max( ws, 0.05 ), corte ) );
+              { float p = floor( s / 21.0 ); float a = p * 21.0 + 2.0 + 9.0 * alAzar( vec2( p, 41.0 ) ); float b = a + 2.6 + 7.0 * alAzar( vec2( p, 47.0 ) );
+                float q = alAzar( vec2( p, 53.0 ) ); float i = q < 0.5 ? 0.12 : -3.45 + 2.0 * q; float d = q < 0.5 ? 1.5 + 3.9 * q : -0.12;
+                float dentro = clamp( ( s - a ) / ws + 0.5, 0.0, 1.0 ) * clamp( ( b - s ) / ws + 0.5, 0.0, 1.0 ) * clamp( ( l - i ) / wl + 0.5, 0.0, 1.0 ) * clamp( ( d - l ) / wl + 0.5, 0.0, 1.0 );
+                float orla = dentro * ( 1.0 - clamp( ( min( min( s - a, b - s ), min( l - i, d - l ) ) - 0.05 ) / max( ws, wl ) + 0.5, 0.0, 1.0 ) ) * min( 1.0, 0.1 / max( ws, 1e-3 ) );
+                diffuseColor.rgb *= mix( 1.0, mix( 0.66, 1.2, step( 0.45, alAzar( vec2( p, 59.0 ) ) ) ), dentro ) * ( 1.0 - 0.55 * orla ); }
+              diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.73, 0.69 ), raya * clamp( 0.3 + 0.75 * mancha, 0.0, 0.94 ) );
+              float c = floor( s / 7.0 );
+              float donde = ( c + 0.15 + 0.7 * alAzar( vec2( c, 3.0 ) ) ) * 7.0;
+              float junta = clamp( ( 0.035 - abs( s - donde - 0.02 * sin( l * 2.3 + c ) ) ) / ws + 0.5, 0.0, 1.0 ) * min( 1.0, 0.07 / ws ) * step( 0.35, alAzar( vec2( c, 11.0 ) ) );
               mancha *= 1.0 - 0.6 * junta; diffuseColor.rgb *= 1.0 - 0.6 * junta;
               if ( vLargo.z > 0.01 ) {
                 float negro = 0.0;
@@ -78,6 +84,11 @@ const mece = (arbol: boolean): string => `#ifdef USE_INSTANCING
   mvPosition.xyz += ( viewMatrix * vec4( m, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }
 #endif`;
 
+/** Del centro a la raya de la orilla. */
+const CARRIL_M = 3.55;
+/** Los tramos que se ensayan de una vez mientras carga. */
+const TRAMOS_POR_PARTE = 6;
+
 export class Mundo {
   readonly escena = new THREE.Scene();
   readonly sol = new THREE.DirectionalLight('#ffe6c2', 4.2);
@@ -87,6 +98,9 @@ export class Mundo {
   readonly luz: Float32Array;
   /** Lo que se frena en cada metro: de ahí salen las marcas de goma que crecen hacia la curva. */
   private readonly goma: Float32Array;
+  /** Las franjas antes de cada curva, y los letreros, que también dicen velocidades. */
+  franjas: Franjas | null = null;
+  senales: Senales | null = null;
   private readonly tramos: Tramo[] = [];
   private readonly suelta: { dispose(): void }[] = [];
   private readonly q = {} as PuntoPista;
@@ -164,7 +178,9 @@ export class Mundo {
     this.meta(m);
     const senales = new Senales(this.pista, this.terreno, (s, l) => this.sobre(s, l));
     this.suelta.push({ dispose: () => senales.soltar() });
-    escena.add(senales.grupo);
+    this.senales = senales;
+    this.franjas = this.guarda(new Franjas(franjas(this.pista), (s, l, h) => this.sobre(s, l, h)));
+    escena.add(senales.grupo, this.franjas.malla);
     this.bosque(arboles, largo);
     await respira(0.97);
     escena.traverse((o) => {
@@ -352,8 +368,9 @@ export class Mundo {
     };
     this.cinta(g, m.asfalto, a, b, asfalto(pista.anchoM / X.GRANO_M, X.GRANO_M), (s) => en(s) !== 'losas');
     this.cinta(g, m.losas, a, b, asfalto(1, X.LOSA_M), (s) => en(s) === 'losas');
-    for (const x of [medio - 0.34, 0.48 - medio])
-      this.cinta(g, m.raya, a, b, (s) => ({ p: [this.sobre(s, x - 0.14, 0.006), this.sobre(s, x, 0.006)], uv: [[0, s / 2.2], [1, s / 2.2]] }));
+    // Carriles de 3,5 m y un acotamiento afuera: un carril angosto se siente más rápido que uno ancho.
+    for (const x of [CARRIL_M + 0.08, 0.08 - CARRIL_M])
+      this.cinta(g, m.raya, a, b, (s) => ({ p: [this.sobre(s, x - 0.16, 0.006), this.sobre(s, x, 0.006)], uv: [[0, s / 2.2], [1, s / 2.2]] }));
     // Pianos: adentro de cada curva y por fuera a la salida.
     for (const l of [1, -1])
       this.cinta(
@@ -772,6 +789,14 @@ export class Mundo {
     this.sol.target.position.copy(q);
     this.sol.position.copy(q).addScaledVector(HACIA_EL_SOL, this.radioSol * 3);
     return true;
+  }
+
+  /** En cuántas partes se ensaya el camino, y solo una a la vista: así la página no se queda trabada mientras carga. */
+  porPartes(): number {
+    return Math.ceil(this.tramos.length / TRAMOS_POR_PARTE);
+  }
+  soloParte(i: number): void {
+    this.tramos.forEach((t, k) => (t.g.visible = Math.floor(k / TRAMOS_POR_PARTE) === i));
   }
 
   soltar(): void {

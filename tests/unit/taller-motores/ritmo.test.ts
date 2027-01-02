@@ -92,3 +92,12 @@ describe('el ritmo del dibujo', () => {
     expect(r.parte).toBeLessThan(PARTE.entera);
   });
 });
+
+it('andando no sube de nivel de calidad, que cuesta un tirón: espera a que el carro pare', () => {
+  const r = new Ritmo();
+  r.empieza(0, 30);
+  let sube = 0;
+  for (let t = 0; t < 60; t += 1 / 60) if (r.avanzar(1 / 60, true, true, false)) sube++;
+  expect(sube).toBe(0);
+  expect(r.avanzar(1 / 60, true, true, true) ?? Array.from({ length: 60 }, () => r.avanzar(1 / 60, true, true, true)).find(Boolean)).toBe('sube-nivel');
+});

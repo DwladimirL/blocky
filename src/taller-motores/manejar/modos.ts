@@ -6,7 +6,7 @@ import type { CarroEnPista } from './carro';
 export type { ModoManejo };
 export const MANEJOS: Record<ModoManejo, { nombre: string; nota: string }> = {
   piloto: { nombre: 'Piloto', nota: 'Las teclas giran más fino cuanto más rápido vas, y en la curva el gas entra de a poco.' },
-  directo: { nombre: 'Directo', nota: 'Las teclas llegan enteras y de golpe, igual a 20 que a 200 km/h: responde más y perdona menos.' },
+  directo: { nombre: 'Directo', nota: 'Las teclas llegan enteras y de golpe, igual despacio que a toda velocidad: responde más y perdona menos.' },
   manual: { nombre: 'Manual', nota: 'El ratón es el volante y su rueda cambia de marcha. La W pisa de a poco y Mayús a fondo. La A y la D también giran.' },
 };
 export const ORDEN_MANEJOS = Object.keys(MANEJOS) as readonly ModoManejo[];

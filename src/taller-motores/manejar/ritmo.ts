@@ -42,8 +42,8 @@ export class Ritmo {
     this.probando = false;
   }
 
-  /** `abajo` y `arriba`: si queda un nivel de calidad hacia ese lado. */
-  avanzar(dt: number, abajo: boolean, arriba: boolean): Cambio {
+  /** `abajo` y `arriba`: si queda un nivel de calidad hacia ese lado. `quieto`: el carro no va andando; solo ahí sube de nivel, porque cambiarlo cuesta un tirón y a media recta se nota. */
+  avanzar(dt: number, abajo: boolean, arriba: boolean, quieto = true): Cambio {
     if (dt <= 0) return null;
     // Uno suelto no cuenta; varios seguidos ya son una máquina que no puede.
     this.saltos = dt > SALTO_S ? this.saltos + 1 : 0;
@@ -65,7 +65,7 @@ export class Ritmo {
         this.probando = true;
         this.bien = 0;
       }
-    } else if (arriba && this.intentos < NIVEL_S.veces && this.bien >= this.esperaNivel) {
+    } else if (arriba && quieto && this.intentos < NIVEL_S.veces && this.bien >= this.esperaNivel) {
       this.intentos++;
       this.esperaNivel *= 3;
       this.empieza();

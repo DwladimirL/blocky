@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { orilla, type EnLaOrilla } from '../orilla';
 import type { Pista } from '../pista';
+import { UNIDADES, aconsejada, type Unidad } from '../unidades';
 import * as X from './texturas';
 
 /** Lo que ve la cámara de quien maneja y los espejos no. */
@@ -10,6 +11,10 @@ export const CAPA_SENALES = 2;
 /** Lo libre bajo un arco, y el alto de su viga, en metros. */
 const ARCO = { libre: 4.9, viga: 0.55 } as const;
 const LETRERO = { ancho: 1.05, alto: 0.72, pie: 1.02 } as const;
+/** El de velocidad aconsejada: más grande, para leerlo a tiempo. */
+const CONSEJO = { ancho: 1.25, alto: 1.25, pie: 1.15 } as const;
+/** Los reflejantes de la baranda: cada cuántos metros, y su tamaño. */
+const OJO = { cadaM: 8, ancho: 0.05, alto: 0.1, largo: 0.05, en: 1.06 } as const;
 const FLECHA = { ancho: 1.05, alto: 1.05, pie: 1.0 } as const;
 const POSTE = { ancho: 0.12, grueso: 0.05, alto: 1.3 } as const;
 
@@ -125,6 +130,28 @@ function dibujo(): THREE.Texture {
   );
 }
 
+/** Los números aconsejados, uno por casilla de una lámina de 4 por lado: negro sobre ámbar, y se vuelven a pintar si cambia la unidad. */
+const LADO = 4;
+function pintarConsejos(x: CanvasRenderingContext2D, velMs: readonly number[], u: Unidad): void {
+  const L = x.canvas.width / LADO;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  velMs.forEach((v, i) => {
+    x.save();
+    x.translate((i % LADO) * L, Math.floor(i / LADO) * L);
+    x.fillStyle = '#17181a';
+    x.fillRect(0, 0, L, L);
+    x.fillStyle = '#f2b41a';
+    x.fillRect(L * 0.045, L * 0.045, L * 0.91, L * 0.91);
+    x.fillStyle = '#17181a';
+    x.font = `700 ${L * 0.56}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`;
+    x.fillText(String(aconsejada(v, u)), L / 2, L * 0.43);
+    x.font = `600 ${L * 0.19}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`;
+    x.fillText(UNIDADES[u].nombre, L / 2, L * 0.79);
+    x.restore();
+  });
+}
+
 /** Dónde queda y hacia dónde mira: su Z va con la pista. */
 function marco(pista: Pista, suelo: Suelo, o: EnLaOrilla, gira = 0): THREE.Matrix4 {
   const [x, y, z] = suelo.orilla(o.sM, o.xM) as [number, number, number];
@@ -135,6 +162,10 @@ export class Senales {
   readonly grupo = new THREE.Group();
   readonly cosas: readonly EnLaOrilla[];
   private readonly suelta: { dispose(): void }[] = [];
+  private readonly consejos: readonly EnLaOrilla[];
+  private readonly lamina = X.lienzo(LADO * 192, LADO * 192);
+  private readonly tLamina = X.tex(this.lamina, true, false);
+  private unidad: Unidad | null = null;
 
   constructor(pista: Pista, suelo: Suelo, sobre: (sM: number, lM: number) => readonly number[]) {
     this.cosas = orilla(pista);
@@ -178,15 +209,56 @@ export class Senales {
         arcos.caja(M, 2 * fuera, 0.3, ARCO.libre, ARCO.libre + ARCO.viga, [0.9, 0.9, 0.9], 0, casilla('franjas'));
       }
     }
+    // — Las velocidades aconsejadas, con su propia lámina —
+    this.consejos = this.cosas.filter((o) => o.clase === 'consejo').slice(0, LADO * LADO);
+    const c = new Montador();
+    this.consejos.forEach((o, i) => {
+      const M = marco(pista, suelo, o, Math.sign(o.xM) * 0.2);
+      const [a, y0, y1] = [CONSEJO.ancho / 2, CONSEJO.pie, CONSEJO.pie + CONSEJO.alto];
+      for (const q of [-1, 1]) g.caja(M, 0.07, 0.06, -0.4, y1 - 0.05, GRIS, q * 0.42, LISO);
+      const v = (x: number, y: number) => new THREE.Vector3(x, y, -0.045).applyMatrix4(M);
+      const [u, w] = [(i % LADO) / LADO, 1 - (Math.floor(i / LADO) + 1) / LADO];
+      c.cara([v(a, y0), v(-a, y0), v(-a, y1), v(a, y1)], new THREE.Vector3(0, 0, -1).transformDirection(M), [1, 1, 1], [u + 0.002, w + 0.002, u + 1 / LADO - 0.002, w + 1 / LADO - 0.002]);
+    });
+    const mc = new THREE.MeshStandardMaterial({ map: this.tLamina, vertexColors: true, roughness: 0.5, envMapIntensity: 0.8 });
+    const aviso = new THREE.Mesh(c.geometria(), mc);
+    this.suelta.push(aviso.geometry, mc, this.tLamina);
+    this.enUnidad('kmh');
+
+    // — Los ojos de la baranda: un punto claro a la altura de la vista cada 8 m, que es lo que más cuenta la velocidad de reojo —
+    const ojo = new Montador();
+    ojo.caja(I, OJO.ancho, OJO.largo, 0, OJO.alto, [1, 1, 1], 0, LISO);
+    const van: [number, number][] = [];
+    for (let s = 0; s + OJO.cadaM / 2 < pista.largoM; s += OJO.cadaM) if (!['tunel', 'puente'].includes(pista.en(s).lugar)) for (const q of [1, -1]) van.push([s, q]);
+    const ojos = new THREE.InstancedMesh(ojo.geometria(), m, van.length);
+    const pone = new THREE.Color();
+    van.forEach(([s, q], i) => {
+      const D = pista.paredM(s);
+      const [x, , z] = sobre(s, (D - 0.03) * q) as [number, number, number];
+      ojos.setMatrixAt(i, new THREE.Matrix4().makeRotationY(pista.punto(s).rumbo).setPosition(x, suelo.orilla(s, D * q)[1]! + OJO.en, z));
+      // Ámbar a la izquierda y blanco a la derecha.
+      ojos.setColorAt(i, q > 0 ? pone.setRGB(2.1, 0.75, 0.08) : pone.setRGB(1.7, 1.7, 1.6));
+    });
+    ojos.computeBoundingSphere();
+    this.suelta.push(ojos, ojos.geometry);
+
     const s = new THREE.Mesh(g.geometria(), m);
     const altos = new THREE.Mesh(arcos.geometria(), m);
     altos.castShadow = true;
     this.suelta.push(s.geometry, altos.geometry);
-    for (const o of [p, s]) o.layers.set(CAPA_SENALES);
-    for (const o of [p, s, altos]) {
+    for (const o of [p, s, aviso, ojos]) o.layers.set(CAPA_SENALES);
+    for (const o of [p, s, aviso, ojos, altos]) {
       o.receiveShadow = true;
       this.grupo.add(o);
     }
+  }
+
+  /** Vuelve a pintar los números aconsejados, si se leen en otra unidad. */
+  enUnidad(u: Unidad): void {
+    if (u === this.unidad) return;
+    this.unidad = u;
+    pintarConsejos(this.lamina.getContext('2d')!, this.consejos.map((o) => o.dice), u);
+    this.tLamina.needsUpdate = true;
   }
 
   soltar(): void {
