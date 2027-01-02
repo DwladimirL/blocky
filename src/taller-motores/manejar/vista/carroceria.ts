@@ -281,7 +281,7 @@ export function armarCarroceria(M: MaterialesCarro): THREE.Group {
   // Los dobleces de la lámina: donde la tapa de la cajuela se junta con la defensa.
   junta(rango(0, 1, 16).map((u) => costado(enZ(-2.0) + (1 - enZ(-2.0)) * u, 0.615 - 0.02 * suave(0.5, 0, u), -0.001)));
   // Las rendijas de las esquinas, por donde sale el aire de las ruedas.
-  parche(enZ(-2.2), enZ(-2.08), 4, () => 0.44, (u) => 0.62 - 0.03 * u, M.negro, 0.008, 6);
+  for (const y of [0.46, 0.5, 0.54]) parche(enZ(-2.24), enZ(-2.06), 5, (u) => y + 0.012 * u, (u) => y + 0.022 + 0.002 * u, M.negro, 0.005, 1);
   caja(0.44, 0.1, 0.008, 0, 0.705, -2.428, M.metal);
   pon(loft([-0.6, 0.6].map((x): P3[] => [[x, 0.18, -1.8], [x, 0.24, -2.15], [x, 0.36, -2.44]]), [1, 1], true), M.negro);
   for (const x of [-0.3, -0.15, 0, 0.15, 0.3]) caja(0.012, 0.12, 0.34, x, 0.26, -2.27, M.negro).rotation.x = 0.32;

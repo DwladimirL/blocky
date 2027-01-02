@@ -3,7 +3,7 @@
 //   2) enciende y suena de verdad por el hilo de audio (se mide la señal que sale), y con el dedo en «Gas» sube de vueltas; al soltar, baja;
 //   3) perder el foco con la tecla puesta suelta el gas; 4) la salida a fondo llega a 100 km/h; 5) un motor abusado se rompe y se repara;
 //   6) lo guardado sigue tras recargar; 7) sin AudioWorklet suena por el respaldo; 8) sin red abre motores.html y no el taller de vehículos;
-//   9) «Manejar» arma la pista, el motor mueve el carro y suena, con teclas y con el dedo, y al salir todo vuelve a su sitio.
+//   9) «Manejar» arma la pista, el motor mueve el carro y suena, con teclas y con el dedo, se ve desde atrás y se repite, y al salir todo vuelve a su sitio.
 // Uso: npx vite build && node tests/e2e/motores.cjs   (o `npm run motores`)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -436,6 +436,26 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.mouse.move(340, 220);
       afirmar(despeja && (await pasa(() => !document.querySelector('#mj').classList.contains('solo'), 5000)), 'andando, los botones se esconden solos y queda el tiempo; con el ratón vuelven');
       await p.keyboard.up('KeyW');
+      // Desde atrás, y lo que se acaba de manejar visto otra vez: el carro espera, y al volver se cuenta antes de seguir.
+      const dice = (t) => pasa(`document.querySelector('#mj-lado').textContent === '${t}'`, 8000);
+      await p.keyboard.press('KeyV');
+      const cofre = await dice('cofre');
+      await p.keyboard.press('KeyV');
+      afirmar(cofre && (await dice('detrás')), 'V pasa de adentro al cofre y de ahí a la cámara que persigue al carro');
+      await p.waitForTimeout(1500);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-detras.png') });
+      await p.keyboard.press('KeyV');
+      await dice('adentro');
+      await p.keyboard.press('KeyJ');
+      const corre = await pasa(() => !document.querySelector('#mj-repite').hidden && /^0:0[1-9] de 0:\d\d$/.test(document.querySelector('#mj-rt').textContent), 30000);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-repeticion.png') });
+      const [iba, camara] = [await p.textContent('#mj-lee'), await p.textContent('#mj-rc')];
+      await p.keyboard.press('KeyV');
+      await p.keyboard.press('KeyQ');
+      afirmar(corre && (await pasa(`document.querySelector('#mj-rc').textContent !== '${camara}' && document.querySelector('[data-mj=lenta]').getAttribute('aria-pressed') === 'true'`, 8000)), 'J pasa la repetición, V le cambia la cámara y Q la pone lenta');
+      await p.keyboard.press('KeyJ');
+      afirmar((await pasa(() => document.querySelector('#mj-repite').hidden && /^[123]$/.test(document.querySelector('#mj-cuenta').textContent), 8000)) && (await p.textContent('#mj-lee')) === iba, `con J se vuelve a manejar: cuenta antes de seguir, y el carro va donde iba (${iba.trim()})`);
+      await pasa(() => document.querySelector('#mj-cuenta').hidden, 30000);
       await p.keyboard.press('KeyB');
       await p.keyboard.press('KeyB');
       afirmar(await pasa(() => !document.querySelector('#mj-mini').hidden && document.querySelector('[data-k=motor]').getAttribute('aria-pressed') === 'true', 5000), 'B pasa por «Sin carrocería» hasta «Motor», con sus relojes aparte');

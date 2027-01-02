@@ -3,11 +3,12 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Prestamo } from '../../escena';
-import type { CarroEnPista } from '../carro';
+import type { Encuadre } from '../camaras';
 import type { Vista } from '../desmayo';
 import type { EnFantasma } from '../fantasma';
 import { Persigue, type SitioM } from '../persigue';
 import type { Pista } from '../pista';
+import type { CarroVisto } from '../repite';
 import { Pupila } from '../pupila';
 import { Volante } from '../volante';
 import { Afuera } from './afuera';
@@ -119,7 +120,7 @@ const ESPEJOS = [
 ] as const;
 
 export interface CuadroManejo {
-  carro: CarroEnPista;
+  carro: CarroVisto;
   lectura: Lectura;
   modo: Modo;
   lado: Lado;
@@ -134,6 +135,8 @@ export interface CuadroManejo {
   desmayo?: Vista | null;
   /** Por dónde va el carro de la mejor vuelta, y a cuántos metros está la raya; `null`, no se ve. */
   fantasma?: (EnFantasma & { raya: number }) | null;
+  /** En la repetición, quién filma: manda sobre `lado`. */
+  encuadre?: Encuadre | null;
 }
 
 export class Dibujo {
@@ -292,7 +295,7 @@ export class Dibujo {
   private readonly L = new THREE.Vector3();
   private readonly U = new THREE.Vector3();
   private readonly gira = new THREE.Matrix4();
-  private ponerCarro(k: CarroEnPista): void {
+  private ponerCarro(k: CarroVisto): void {
     const { T, L, U, marco } = this;
     const p = this.pista.punto(k.sM);
     const sube = Math.atan(p.cuesta);
@@ -350,7 +353,7 @@ export class Dibujo {
     return v;
   }
   /** El carro por fuera, y lo que hacen sus ruedas. */
-  private ponerAfuera(dt: number, k: CarroEnPista, cielo: number): void {
+  private ponerAfuera(dt: number, k: CarroVisto, cielo: number): void {
     const v = k.vMs;
     const traba = k.traba > 0.02;
     this.porFuera!.cuadro(dt, {
@@ -358,7 +361,7 @@ export class Dibujo {
       piso: this.piso,
       bache: [1.38, 1.38, -1.38, -1.38].map((z, i) => this.pista.bacheM(k.sM + z, k.xM + (i % 2 ? -0.79 : 0.79))),
       dobla: k.ruedasRad,
-      rueda: [v, traba ? v * (1 - k.traba) : v + (k.gas > k.freno && k.resbalaAtras > 1 ? Math.sign(v || 1) * k.arrastraAtrasMs : 0)],
+rueda: [v, traba ? v * (1 - k.traba) : v + (k.marcha.atras ? -1 : 1) * k.marcha.tren.deslizaMs],
       frenaMs: v,
       freno: Math.max(k.marcha.freno, k.mano),
       luz: this.luz,
@@ -371,6 +374,7 @@ export class Dibujo {
     const { vistazo, camara, dentro, cabeza: c } = this;
     const v = d.carro.vMs;
     if (d.modo === 'motor') V.set(0, -0.35, 0);
+    else if (d.encuadre) V.set(0, 0, 0);
     else {
       V.set(...this.mundo.sobre(d.carro.sM + Math.min(60, Math.max(14, 1.1 * v)), d.carro.xM * 0.5, 0.3)).project(camara);
       if (v < -0.5 || V.z > 1) V.set(0, 0.12, 0);
@@ -378,7 +382,7 @@ export class Dibujo {
     V2.copy(EN_RELOJES).project(dentro);
     vistazo.mirar(dt, V, d.lado !== 'adentro' || d.modo === 'motor' ? null : V2);
     // Con la vista quieta, la secuencia es solo el fundido: nada de ver doble.
-    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' || this.fuera ? 0.5 : 1), Math.abs(v), this.fuera ? QUIETA : c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
+    vistazo.cuanto(d.enfoque * d.movimiento * (d.encuadre ? 0 : d.modo === 'motor' || this.fuera ? 0.5 : 1), Math.abs(v), this.fuera ? QUIETA : c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
   }
 
   cuadro(dt: number, d: CuadroManejo): void {
@@ -404,7 +408,12 @@ export class Dibujo {
       this.hayPrevia = false;
       this.persigue.saltar();
     }
-    const fuera = (this.fuera = d.lado === 'atras' && d.modo === 'completa');
+    const filma = d.encuadre ?? null;
+    if (filma?.corta) {
+      this.hayPrevia = false;
+      this.vistazo.saltar();
+    }
+    const fuera = (this.fuera = filma !== null || (d.lado === 'atras' && d.modo === 'completa'));
     if (fuera) this.porFuera ??= new Afuera(mundo, this.M.pintura.color);
     this.porFuera?.ver(fuera);
     cabina.ver(d.modo, d.lado === 'cofre');
@@ -433,14 +442,16 @@ export class Dibujo {
     const quiere = CAMPO.quieto + ((CAMPO.rapido - CAMPO.quieto) * Math.min(1, Math.abs(v) / 75) ** 1.3 + CAMPO.porG * Math.max(-1.5, Math.min(1.2, ejeG))) * d.movimiento;
     this.campo += (quiere - this.campo) * Math.min(1, dt * 4.5);
     const aspecto = this.medida.x / this.medida.y;
-    const campo = Math.max(this.campo, Math.min(88, (Math.atan(Math.tan((36 * Math.PI) / 180) / aspecto) * 360) / Math.PI));
+    // Con la pantalla parada, quien filma abre el lente para que el carro quepa a lo ancho.
+    const campo = filma ? Math.min(88, (Math.atan(Math.tan((filma.campo * Math.PI) / 360) * Math.max(1, 1.3 / aspecto)) * 360) / Math.PI) : Math.max(this.campo, Math.min(88, (Math.atan(Math.tan((36 * Math.PI) / 180) / aspecto) * 360) / Math.PI));
     for (const c of [camara, dentro]) {
       if (c.fov === campo && c.aspect === aspecto) continue;
       c.fov = campo;
       c.aspect = aspecto;
       c.updateProjectionMatrix();
     }
-    if (fuera) this.ponerPersigue(dt, d);
+    if (filma) this.camara.matrix.lookAt(this.enElAire(V, filma.en), this.enElAire(V2, filma.mira), ARRIBA).setPosition(V);
+    else if (fuera) this.ponerPersigue(dt, d);
     else camara.matrix.multiplyMatrices(marco, this.ojo.matrix);
     camara.updateMatrixWorld(true);
     dentro.matrixAutoUpdate = false;
@@ -588,6 +599,7 @@ const E = new THREE.Euler();
 const V = new THREE.Vector3();
 const V2 = new THREE.Vector3();
 const V3 = new THREE.Vector3();
+const ARRIBA = new THREE.Vector3(0, 1, 0);
 const QUIETA = { y: 0, ladea: 0 } as const;
 const M1 = new THREE.Matrix4();
 const M2 = new THREE.Matrix4();

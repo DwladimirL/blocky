@@ -121,7 +121,7 @@ export function enReloj(s: number, decimas = 2): string {
   const todo = Math.round(s * 10 ** decimas);
   const seg = todo / 10 ** decimas;
   const m = Math.floor(seg / 60);
-  return `${m}:${(seg - 60 * m).toFixed(decimas).padStart(3 + decimas, '0').replace('.', ',')}`;
+  return `${m}:${(seg - 60 * m).toFixed(decimas).padStart(decimas ? 3 + decimas : 2, '0').replace('.', ',')}`;
 }
 /** «+0,42» o «−0,42». */
 export const contra = (s: number): string => `${s < 0 ? '−' : '+'}${Math.abs(s).toFixed(2).replace('.', ',')}`;

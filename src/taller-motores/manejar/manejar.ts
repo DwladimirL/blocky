@@ -11,11 +11,13 @@ import type { ClaveMicrofono } from '../capas';
 import type { EscenaMotor, Prestamo } from '../escena';
 import { QUIETO_MS, type Marcha, type Suceso } from '../marcha';
 import type { ConfigMotor } from '../modelo';
+import type { LecturaMotor } from '../motor-vivo';
 import type { GolpeSonido } from '../sintesis';
 import type { SonidoMotor } from '../sonido';
 import { AYUDAS, COLAS, COSTADO_M, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlanta } from './carro';
 import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Almacen } from './ajustes';
 import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
+import { Realizador, type Encuadre } from './camaras';
 import { Cuenta } from './cuenta';
 import { Desmayo, mata, vaDerechoA } from './desmayo';
 import { Avisos, Despeja, diceAgarre } from './despeja';
@@ -26,6 +28,7 @@ import { AgarreATiempo, subeConVueltas } from './mezcla';
 import { orilla } from './orilla';
 import type { EstadoCamino } from './sonido-camino';
 import { Vecindad } from './pasa';
+import { Grabadora, type CarroVisto, type Repeticion } from './repite';
 import { Ritmo } from './ritmo';
 import { AL_MORIR, Vibra } from './vibra';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
@@ -58,6 +61,13 @@ const MODOS: Record<Modo, string> = { completa: 'Completa', desnuda: 'Sin carroc
 /** Cómo se llama cada vista, y a cuál pasa la V. */
 const LADOS: Record<Lado, string> = { adentro: 'adentro', cofre: 'cofre', atras: 'detrás' };
 const SIGUE: Record<Lado, Lado> = { adentro: 'cofre', cofre: 'atras', atras: 'adentro' };
+/** Desde dónde se ve la repetición: las cámaras de la orilla se turnan solas, o una fija. */
+type Desde = 'orilla' | 'atras' | 'adentro';
+const DESDE: Record<Desde, string> = { orilla: 'de la pista', atras: 'detrás', adentro: 'adentro' };
+const OTRO_DESDE: Record<Desde, Desde> = { orilla: 'atras', atras: 'adentro', adentro: 'orilla' };
+/** Lo lento de la cámara lenta; y lo que se espera, al salir, antes de soltar el carro donde iba. */
+const LENTA = 0.3;
+const REANUDA_S = 1.8;
 const ORDEN: readonly Modo[] = ['completa', 'desnuda', 'motor'];
 /** Lo que tiene su propio control de volumen en los ajustes. */
 /** Lo que se ajusta de un mando, y a qué le toca en la entrada. */
@@ -85,6 +95,7 @@ const AYUDA_TECLAS: readonly (readonly [string, string, string?])[] = [
   [teclas('M'), 'Modo de manejo'],
   [teclas('B'), 'Carrocería'],
   [teclas('R'), 'Volver a la pista'],
+  [teclas('J'), 'Repetición'],
 ];
 const AYUDA_MANDO: readonly (readonly [readonly BotonMando[], string, string?])[] = [
   [['gas'], 'Acelerar'],
@@ -97,6 +108,7 @@ const AYUDA_MANDO: readonly (readonly [readonly BotonMando[], string, string?])[
   [['carroceria'], 'Carrocería'],
   [['volver'], 'Volver a la pista'],
   [['manejo'], 'Modo de manejo'],
+  [['repite'], 'Repetición'],
   [['ajustes'], 'Ajustes'],
 ];
 
@@ -120,6 +132,7 @@ const HTML = `
 <button class="mj-c mj-to" id="mj-mano" aria-label="Freno de mano: mantenlo y gira para soltar la cola">Freno<br>de mano</button>
 <div class="mj-pedales mj-to"><div class="mj-p fr" id="mj-pf" role="slider" aria-label="Freno" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Freno</span></div><div class="mj-p gas" id="mj-pg" role="slider" aria-label="Gas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Gas</span></div></div>
 <div class="mj-v mj-timon mj-pc mj-solo-manual"><p id="mj-toma" role="status"></p><span aria-hidden="true">Volante</span><div class="mj-eje" aria-hidden="true"><i id="mj-eje"></i></div><span aria-hidden="true">Fuerza</span><div class="mj-eje" aria-hidden="true"><i class="lleno" id="mj-pisa"></i></div></div>
+<div class="mj-v mj-repite" id="mj-repite" role="group" aria-label="Repetición" hidden><b>Repetición</b><span id="mj-rt"></span><button class="mj-b" data-mj="toma"><span>Cámara: <span id="mj-rc"></span></span> <kbd class="mj-pc">V</kbd></button><button class="mj-b" data-mj="lenta" aria-pressed="false"><span>Cámara lenta</span> <kbd class="mj-pc">Q</kbd></button><button class="mj-b" data-mj="repite"><span>Volver a manejar</span> <kbd class="mj-pc">J</kbd></button></div>
 <section class="mj-v mj-ajustes" id="mj-ajustes" aria-label="Ajustes de Manejar" hidden></section>
 <p class="mj-moriste" id="mj-moriste" role="status"></p>
 <div class="mj-carga" id="mj-carga" role="status"><div><p>Armando la pista… <b>0 %</b></p><div class="mj-m"><i></i></div></div></div>`;
@@ -161,6 +174,14 @@ export class Manejar {
   private readonly ido = new Desmayo();
   private suena: EstadoCamino['suena'] = null;
   private readonly cuenta = new Cuenta();
+  /** Lo que se va grabando para la repetición; la que se está viendo, quién la filma y desde dónde; y lo que falta para seguir manejando al salir de ella. */
+  private readonly graba = new Grabadora();
+  private repite: Repeticion | null = null;
+  private filma: Realizador | null = null;
+  private desde: Desde = 'orilla';
+  private reanuda = 0;
+  /** Lo que sonó en este cuadro de la repetición. */
+  sucedio: Suceso[] = [];
   private readonly despeja = new Despeja();
   private readonly avisos = new Avisos();
   /** Ya se le contó cómo traer los botones de vuelta. */
@@ -221,8 +242,19 @@ export class Manejar {
 
   /** Desde dónde se oye el motor: cambia su tono. */
   get microfono(): ClaveMicrofono {
-    return seOyeDesde(this.ajustes.ventanas, this.modo, this.lado).microfono;
+    return this.seOye.microfono;
   }
+
+  /** El carro y el motor que se ven y se oyen: los de ahora, o los de hace un rato. */
+  private get vistos(): { k: CarroVisto; m: LecturaMotor } {
+    return this.repite ? { k: this.repite.carro, m: this.repite.motor } : { k: this.carro!, m: this.casa.m };
+  }
+  private get seOye(): ReturnType<typeof seOyeDesde> {
+    if (!this.repite) return seOyeDesde(this.ajustes.ventanas, this.modo, this.lado);
+    return this.desde === 'orilla' ? { camara: this.orilla ? 'orilla' : 'atras', microfono: 'escape' } : seOyeDesde(this.ajustes.ventanas, 'completa', this.desde);
+  }
+  /** ¿Filma la cámara que espera junto a la pista? */
+  private orilla = false;
 
   // — Entrar y salir —
   async entrar(): Promise<void> {
@@ -414,7 +446,70 @@ export class Manejar {
       this.abrirAjustes(false);
       this.aLaSalida();
     } else if (que === 'ya') this.cuenta.quita();
+    else if (que === 'toma') this.accion('vista');
+    else if (que === 'lenta') this.accion('bajar');
     else this.accion(que as AccionManejar);
+  }
+
+  // — La repetición: el carro se queda donde va, y se vuelve a ver lo que hizo —
+  private repetir(): void {
+    const { carro } = this;
+    if (!carro || this.cargando || !this.ido.maneja) return;
+    const r = this.graba.repetir(carro, carro.pista);
+    if (!r) return this.decir('Todavía no hay nada que repetir: maneja unos segundos.');
+    if (this.pausa) this.abrirAjustes(false);
+    this.decir('');
+    this.repite = r;
+    this.reanuda = 0;
+    this.filma ??= new Realizador(carro.pista, orilla(carro.pista));
+    this.filma.empieza();
+    this.encuadre = null;
+    this.entrada.calmar();
+    this.directo.aflojar();
+    this.raton.usar(false);
+    this.caja.classList.add('repite');
+    this.$('#mj-repite').hidden = false;
+    this.pintarRepeticion();
+    this.dibujo!.saltar();
+    this.$('#mj-mini').hidden = true;
+    this.casa.sonar();
+  }
+  private enRepeticion(a: AccionManejar): void {
+    const r = this.repite!;
+    if (a === 'repite' || a === 'ajustes' || a === 'volver') return this.dejarDeRepetir();
+    if (a === 'vista' || a === 'carroceria') {
+      this.desde = OTRO_DESDE[this.desde];
+      this.filma!.empieza();
+      this.dibujo!.saltar();
+      this.casa.sonar();
+    } else if (a === 'bajar' || a === 'subir') r.ritmo = a === 'subir' || r.ritmo < 1 ? 1 : LENTA;
+    this.pintarRepeticion();
+  }
+  private dejarDeRepetir(): void {
+    if (!this.repite) return;
+    const quieto = this.casa.m.velMs < QUIETO_MS;
+    this.repite = null;
+    this.encuadre = null;
+    this.orilla = false;
+    this.sucedio = [];
+    this.caja.classList.remove('repite');
+    this.$('#mj-repite').hidden = true;
+    // Iba corriendo: un respiro para volver a tomar el volante.
+    this.reanuda = quieto || this.cuenta.espera ? 0 : REANUDA_S;
+    this.entrada.calmar();
+    this.raton.usar(this.manejo === 'manual');
+    this.dibujo!.saltar();
+    this.ver(this.modo);
+  }
+  private pintarRepeticion(): void {
+    const r = this.repite!;
+    this.$('#mj-rc').textContent = DESDE[this.desde];
+    this.$('[data-mj="lenta"]').setAttribute('aria-pressed', String(r.ritmo < 1));
+  }
+  private encuadre: Encuadre | null = null;
+  /** El motor que se oye mientras se ve la repetición; `null` si no se está viendo. */
+  get repitiendo(): LecturaMotor | null {
+    return this.repite?.motor ?? null;
   }
 
   private accion(a: AccionManejar): void {
@@ -422,8 +517,10 @@ export class Manejar {
     const { m } = casa;
     // Desmayado, cualquier botón solo sirve para despertar.
     if (!this.ido.maneja) return void this.ido.salta();
+    if (this.repite) return this.enRepeticion(a);
+    if (a === 'repite') return this.repetir();
     if (a === 'ajustes') return this.abrirAjustes(!this.pausa);
-    if (!carro || this.pausa) return;
+    if (!carro || this.pausa || this.reanuda > 0) return;
     if (a === 'subir' || a === 'bajar') {
       // Meter un cambio en plena cuenta es salir ya.
       if (this.cuenta.espera) {
@@ -477,8 +574,10 @@ export class Manejar {
   }
 
   // — «Moriste» —
+  private devuelto = false;
   private morir(): void {
     if (!this.ido.empieza()) return;
+    this.devuelto = false;
     this.caja.classList.add('ido');
     this.decir('');
     this.atorado = 0;
@@ -488,7 +587,10 @@ export class Manejar {
     const { entrada: e, ido } = this;
     for (const s of ido.avanzar(dt)) {
       if (s === 'hueso') this.suena = s;
-      else if (s === 'coloca') this.levantar();
+      else if (s === 'coloca') {
+        this.levantar();
+        this.devuelto = true;
+      }
       else if (s === 'titulo') {
         this.suena = s;
         this.$('#mj-moriste').textContent = 'moriste';
@@ -496,7 +598,10 @@ export class Manejar {
       } else if (s === 'despierta') {
         this.$('#mj-moriste').textContent = '';
         this.caja.classList.remove('murio');
-      } else if (s === 'maneja') this.caja.classList.remove('ido');
+      } else if (s === 'maneja') {
+        this.caja.classList.remove('ido');
+        this.decir('¿Cómo estuvo?', 'Ver la repetición', 'repite', 7);
+      }
     }
     // Los pedales y la palanca también despiertan, si se aprietan con el título ya puesto: lo que venía pisado no cuenta.
     const pisa = e.gas > 0.3 || e.freno > 0.3 || e.nitro || Math.abs(e.volante) > 0.6;
@@ -575,7 +680,7 @@ export class Manejar {
       ${desliza('enfoque', 'Enfoque de la vista', a.enfoque, 'Nítido y quieto donde miras; hacia las orillas se pierde detalle y se nota más lo que tiembla el carro. Crece con la velocidad. 0 % deja todo nítido.')}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
       ${this.htmlVueltas()}
-      <div class="mj-pie"><button class="mj-b" data-mj="otra">Empezar en la recta</button><button class="mj-b" data-mj="salir">Volver al motor</button></div>`;
+      <div class="mj-pie"><button class="mj-b" data-mj="repite"${this.graba.duraS < 2 ? ' disabled' : ''}>Ver la repetición</button><button class="mj-b" data-mj="otra">Empezar en la recta</button><button class="mj-b" data-mj="salir">Volver al motor</button></div>`;
   }
 
   /** Los motores, del más rápido al más lento. */
@@ -742,6 +847,21 @@ export class Manejar {
     e.leer(dt, k ? siente(k) : undefined);
     if (this.pausa) this.pintarMando();
     if (this.pausa || !k) return;
+    if (this.repite) {
+      this.sucedio = this.repite.avanzar(dt);
+      if (this.repite.acabo) return this.dejarDeRepetir();
+      this.encuadre = this.desde === 'orilla' ? this.filma!.avanzar(dt, this.repite.carro) : null;
+      const orilla = this.encuadre?.toma === 'orilla';
+      if (orilla !== this.orilla) {
+        this.orilla = orilla;
+        this.casa.sonar();
+      }
+      return;
+    }
+    if (this.reanuda > 0) {
+      this.reanuda = Math.max(0, this.reanuda - dt);
+      return;
+    }
     if (this.ido.activo) this.desmayar(dt);
     acomodar(k, e);
     const lleva = this.casa.c().nitrosoHp > 0;
@@ -777,6 +897,8 @@ export class Manejar {
     // Parado contra la baranda, de lado o de espaldas: se dice cómo salir.
     const mal = !this.ido.activo && ((Math.abs(k.desvia) > 1.3 && !m.atras) || (k.gas > 0.4 && m.velMs < 1.2 && m.estado === 'encendido' && !this.porSalir));
     this.atorado = mal ? this.atorado + dt : 0;
+    // Ya desmayado y de vuelta en la pista no hay nada que grabar.
+    if (!this.ido.activo || !this.devuelto) this.graba.avanzar(dt, k, m);
     if (this.atorado > 1.6 && m.estado !== 'roto' && !m.trenRoto) this.decir(m.atras ? '¿Atorado? Con + vuelves a primera.' : '¿Atorado? Suelta el gas y baja marcha: es la reversa.', 'Volver a la pista');
   }
 
@@ -789,6 +911,8 @@ export class Manejar {
   /** Lo que pasó en el motor en este cuadro. */
   sucesos(l: readonly Suceso[]): void {
     const { m } = this.casa;
+    if (this.repite) return;
+    this.graba.suceso(l);
     if (l.includes('revienta')) this.decir(`¡Se rompió! ${m.causa}`, 'Reparar', 'reparar');
     else if (l.includes('rompe-tren')) this.decir(`¡Tronó la transmisión! ${m.causa}`, 'Reparar', 'reparar');
   }
@@ -802,29 +926,30 @@ export class Manejar {
   }
 
   private lectura(): Lectura {
-    const { m } = this.casa;
-    const k = this.carro!;
+    const { k, m } = this.vistos;
+    // En cámara lenta, los relojes siguen diciendo lo que marcaban.
+    const r = this.repite?.ritmo ?? 1;
     // Parado con el freno puesto, las llantas no gastan agarre aunque el freno apriete.
     const quieto = Math.abs(m.velMs) < 0.5 && k.freno > 0;
-    return { rpm: m.rpm, kmh: m.velMs * 3.6, marcha: m.haciaMarcha < 0 ? 'R' : m.haciaMarcha ? String(m.haciaMarcha) : 'N', bar: m.bar, aceiteC: this.aceiteC, aguaC: this.aguaC, agarre: quieto ? 0 : Math.min(130, 100 * Math.max(k.usoDelante, k.usoAtras)) };
+    return { rpm: m.rpm / r, kmh: (m.velMs * 3.6) / r, marcha: m.haciaMarcha < 0 ? 'R' : m.haciaMarcha ? String(m.haciaMarcha) : 'N', bar: m.bar, aceiteC: this.aceiteC, aguaC: this.aguaC, agarre: quieto ? 0 : Math.min(130, 100 * Math.max(k.usoDelante, k.usoAtras)) };
   }
 
   /** Lleva el sonido a la pista: dónde va el carro, qué hacen las llantas y desde dónde se oye. */
   oir(dt: number): void {
-    const { carro: k, casa, ajustes: a } = this;
-    if (!k || this.pausa || this.cargando) return;
-    const { m } = casa;
+    const { carro, casa, ajustes: a, repite } = this;
+    if (!carro || this.pausa || this.cargando) return;
+    const { k, m } = this.vistos;
     const { ido, suena } = this;
     this.suena = null;
     // Un instante antes de un golpe que ya no se salva, las llantas rechinan.
-    const patina = a.moriste && !ido.activo && vaDerechoA(k, k.pista.paredM(k.sM) - COSTADO_M) ? 1 : 0;
+    const patina = !repite && a.moriste && !ido.activo && vaDerechoA(carro, carro.pista.paredM(k.sM) - COSTADO_M) ? 1 : 0;
     const raspaMs = patina * Math.min(12, k.rapidezMs);
     casa.sonido.manejar({
-      camara: seOyeDesde(a.ventanas, this.modo, this.lado).camara,
+      camara: this.seOye.camara,
       sM: k.sM,
       xM: k.xM,
       velMs: m.velMs,
-      atras: m.atras,
+      atras: k.marcha.atras,
       resbalaDelante: Math.max(k.resbalaDelante, 1.6 * patina),
       resbalaAtras: Math.max(k.resbalaAtras, 1.6 * patina),
       arrastraDelanteMs: Math.max(k.arrastraDelanteMs, raspaMs),
@@ -836,10 +961,10 @@ export class Manejar {
       ladoG: k.ladoG,
       piso: k.piso,
       golpe: k.golpe > 0.02 ? k.golpe : 0,
-      pasan: ido.activo || m.atras ? [] : this.vecindad!.mira(k.sM, k.xM, m.velMs),
+      pasan: ido.activo || k.marcha.atras ? [] : this.vecindad!.mira(k.sM, k.xM, m.velMs),
       patada: k.patada,
       gastado: k.punto.gastado,
-      motor: subeConVueltas(m.rpm / casa.c().rpmCorte, m.gasReal),
+      motor: subeConVueltas(m.rpm / casa.c().rpmCorte, repite ? m.aire : casa.m.gasReal),
       llantas: a.llantas,
       viento: a.viento,
       carroceria: a.carroceria,
@@ -851,6 +976,7 @@ export class Manejar {
       muere: ido.activo,
       suena,
     });
+    if (repite) return;
     this.directo.avanzar(dt);
     if (this.entrada.medio !== 'mando') this.directo.aflojar();
     else {
@@ -862,7 +988,7 @@ export class Manejar {
       const resbala = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
       this.directo.gatillos(dt, a.gatillos ? this.gatillos.avanzar(dt, { abs: k.abs, patinaMs: resbala, gas: k.gas }) : null);
     }
-    k.golpe = k.patada = 0;
+    carro.golpe = carro.patada = 0;
   }
 
   /** Lo que se siente a lo largo, en g: echa el motor contra sus soportes. */
@@ -872,7 +998,7 @@ export class Manejar {
 
   /** Los golpes del motor, con el del embrague a la vez que el empujón. */
   aTiempo(golpes: GolpeSonido[], dt: number): GolpeSonido[] {
-    const suenan = this.agarre.pasa(golpes, this.carro?.patada ?? 0, this.casa.m.velMs, dt);
+    const suenan = this.agarre.pasa(golpes, this.carro ? this.vistos.k.patada : 0, this.vistos.m.velMs, dt);
     // La llama sale con el mismo petardo que se oye: sin el modo llamas, solo la de los más fuertes.
     const { c, m, calma } = this.casa;
     const arden = (c().llamas && c().combustible !== 'diesel') || m.antilag > 0.1;
@@ -885,7 +1011,15 @@ export class Manejar {
     if (!d || !carro || this.cargando) return;
     const mueve = this.casa.calma() ? 0 : CUANTO_MUEVE[this.ajustes.movimiento];
     const lectura = this.lectura();
-    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque, colgante: this.ajustes.colgante, desmayo: this.ido.activo ? this.ido.ve() : null, fantasma: this.iba && { ...this.iba, raya: META_M } });
+    const { repite } = this;
+    if (repite) {
+      // En cámara lenta, también es corto lo que tarda en cerrar el lente: nada va corrido.
+      const lado = this.desde === 'adentro' ? 'adentro' : 'atras';
+      d.cuadro(dt * repite.ritmo, { carro: repite.carro, lectura, modo: 'completa', lado, movimiento: mueve, corrido: mueve > 0 && repite.ritmo === 1, enfoque: this.ajustes.enfoque, colgante: this.ajustes.colgante, encuadre: this.encuadre });
+      this.vigilar(dt);
+      return this.pon('#mj-rt', `${enReloj(repite.t, 0)} de ${enReloj(repite.duraS, 0)}`, (e) => (e.textContent = this.antes['#mj-rt']!));
+    }
+    d.cuadro(this.pausa || this.reanuda > 0 ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa && !this.reanuda, enfoque: this.ajustes.enfoque, colgante: this.ajustes.colgante, desmayo: this.ido.activo ? this.ido.ve() : null, fantasma: this.iba && { ...this.iba, raya: META_M } });
     if (this.pausa) return;
     this.vigilar(dt);
     this.parcial.s -= dt;
@@ -917,7 +1051,7 @@ export class Manejar {
   private escribir(l: Lectura): void {
     const { entrada: e, carro } = this;
     const pct = (v: number) => Math.round(100 * v);
-    const { dice } = this.cuenta;
+    const dice = this.reanuda > 0 ? String(Math.ceil((3 * this.reanuda) / REANUDA_S)) : this.cuenta.dice;
     this.pon('#mj-cuenta', dice, (b) => {
       b.hidden = !dice;
       b.textContent = dice;
@@ -1007,7 +1141,7 @@ export class Manejar {
   private decir(t: string, boton = '', hace = 'volver', dura = 4): void {
     const d = this.$('#mj-dice');
     d.hidden = !t;
-    this.aviso = t && !boton ? dura : 0;
+    this.aviso = t && (!boton || hace === 'repite') ? dura : 0;
     const dice = `${t}|${boton}`;
     if (d.dataset.dice === dice) return;
     d.dataset.dice = dice;
@@ -1015,7 +1149,7 @@ export class Manejar {
     const b = d.querySelector('button')!;
     b.hidden = !boton;
     b.dataset.mj = hace;
-    b.innerHTML = `${esc(boton)} <kbd class="mj-pc">R</kbd>`;
+    b.innerHTML = `${esc(boton)} <kbd class="mj-pc">${hace === 'repite' ? 'J' : 'R'}</kbd>`;
   }
 
   /** Rehicieron el motor: se acomoda otra vez entre los largueros. */
