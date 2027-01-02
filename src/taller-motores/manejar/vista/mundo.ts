@@ -69,6 +69,15 @@ export const GIRA_CIELO = 1.99;
 const SOL_RUMBO = 0.42;
 export const HACIA_EL_SOL = new THREE.Vector3(Math.sin(SOL_RUMBO) * Math.cos(0.8), Math.sin(0.8), Math.cos(SOL_RUMBO) * Math.cos(0.8));
 
+/** Lo que mece el viento: rachas que cruzan el bosque como una ola, más arriba que abajo, y el temblor de las hojas en la orilla. */
+const mece = (arbol: boolean): string => `#ifdef USE_INSTANCING
+{ vec3 pie = instanceMatrix[ 3 ].xyz; float alto = length( instanceMatrix[ 1 ].xyz ); float fase = dot( pie.xz, vec2( 0.071, 0.053 ) );
+  float va = ( 0.55 + 0.45 * sin( hora * 0.31 - fase * 0.6 ) ) * ( sin( hora * 1.15 + fase * 7.0 ) + 0.4 * sin( hora * 2.3 + fase * 13.0 ) );
+  vec3 m = vec3( 0.83, 0.0, 0.55 ) * va * position.y * position.y * alto * ${arbol ? '0.0105' : '0.11'};
+  ${arbol ? 'm += vec3( sin( hora * 4.3 + pie.x + position.y * 9.0 ), 0.6 * sin( hora * 3.7 + pie.z ), sin( hora * 4.9 + pie.z + position.y * 7.0 ) ) * 0.03 * position.y * abs( 2.0 * uv.x - 1.0 );' : ''}
+  mvPosition.xyz += ( viewMatrix * vec4( m, 0.0 ) ).xyz; gl_Position = projectionMatrix * mvPosition; }
+#endif`;
+
 export class Mundo {
   readonly escena = new THREE.Scene();
   readonly sol = new THREE.DirectionalLight('#ffe6c2', 4.2);
@@ -203,16 +212,32 @@ export class Mundo {
     };
   }
 
-  /** Hojas: planos cruzados que no se ven de canto, más oscuros abajo. */
+  /** La hora del viento, en segundos: mece árboles y matas. Parada, se quedan quietos. */
+  readonly hora = { value: 0 };
+
+  /** Hojas: planos cruzados que no se ven de canto y se alumbran como el bulto que son: el lado del sol, claro; el otro, con la luz que pasa por las hojas; adentro y abajo, oscuro. */
   private hoja(t: THREE.Texture, corta: number, arbol: boolean): THREE.MeshStandardMaterial {
     const m = this.guarda(new THREE.MeshStandardMaterial({ map: t, alphaTest: corta, side: THREE.DoubleSide, roughness: 1, envMapIntensity: arbol ? 0.55 : 0.4 }));
     m.customProgramCacheKey = () => (arbol ? 'arbol' : 'mata');
     m.onBeforeCompile = (h) => {
+      h.uniforms.hora = this.hora;
+      h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nuniform float hora;').replace('#include <project_vertex>', `#include <project_vertex>\n${mece(arbol)}`);
       // Un árbol es un bulto, no un plano: su propia sombra se aparta para que no lo raye.
       if (arbol) h.vertexShader = h.vertexShader.replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n vDirectionalShadowCoord[ 0 ].z -= 0.013;\n#endif');
       h.fragmentShader = h.fragmentShader
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize( vNormal ); { vec3 gn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ); if ( abs( dot( gn, normalize( vViewPosition ) ) ) < 0.34 ) discard; }')
-        .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix( 0.4, 1.0, smoothstep( 0.05, 0.75, vMapUv.y ) );');
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+          vec3 alOjo = normalize( vViewPosition );
+          normal = normalize( vNormal${arbol ? ' + alOjo * 0.85 * sqrt( max( 0.0, 1.0 - deLado * deLado ) )' : ''} );
+          { vec3 gn = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ); if ( abs( dot( gn, alOjo ) ) < 0.34 ) discard; }`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float deLado = 2.0 * vMapUv.x - 1.0;
+          diffuseColor.rgb *= mix( 0.4, 1.0, smoothstep( 0.05, 0.75, vMapUv.y ) )${arbol ? ' * mix( 0.8, 1.08, smoothstep( 0.0, 0.75, abs( deLado ) ) )' : ''};`);
+      if (arbol)
+        h.fragmentShader = h.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          #if NUM_DIR_LIGHTS > 0
+          { vec3 sol = directionalLights[ 0 ].direction; float pasa = 0.42 * max( 0.0, dot( normal, - sol ) ) + 0.8 * pow( max( 0.0, - dot( alOjo, sol ) ), 4.0 );
+            reflectedLight.directDiffuse += directionalLights[ 0 ].color * diffuseColor.rgb * vec3( 1.1, 1.12, 0.55 ) * RECIPROCAL_PI * pasa; }
+          #endif`);
     };
     return m;
   }
@@ -600,7 +625,8 @@ export class Mundo {
       const q = P!.length / 3;
       P!.push(-c, 0, -s, c, 0, s, c, h, s, -c, h, -s);
       U!.push(0, 0, 1, 0, 1, 1, 0, 1);
-      for (let j = 0; j < 4; j++) N!.push(0, 1, 0);
+      // Hacia afuera en las orillas y siempre algo hacia arriba; lo de en medio lo pone el dibujo, que sabe de dónde se mira.
+      for (const [l, y] of [[-1, 0.45], [1, 0.45], [1, 0.95], [-1, 0.95]] as const) N!.push(l * 0.9 * Math.cos(a), y, l * 0.9 * Math.sin(a));
       I!.push(q, q + 1, q + 2, q, q + 2, q + 3);
     }
     const e = this.guarda(new THREE.BufferGeometry());

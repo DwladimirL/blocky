@@ -13,12 +13,12 @@ export interface Apretado {
 }
 
 /** El número de cada botón en la disposición «standard» del navegador. */
-export const BOTON = { nitro: 0, carroceria: 1, mano: 2, vista: 3, bajar: 4, subir: 5, freno: 6, gas: 7, volver: 8, ajustes: 9, ayuda: 12, manejo: 13 } as const;
+export const BOTON = { nitro: 0, carroceria: 1, mano: 2, vista: 3, bajar: 4, subir: 5, freno: 6, gas: 7, volver: 8, ajustes: 9, ayuda: 12, manejo: 13, repite: 14 } as const;
 export type BotonMando = keyof typeof BOTON;
 
 /** Cómo vienen marcados los botones: con figuras (los dos modelos solo cambian en los del centro) o con letras. */
 type Marcas = 'figuras-nuevo' | 'figuras' | 'letras';
-const CRUCETA = { 12: 'Cruceta ↑', 13: 'Cruceta ↓' } as const;
+const CRUCETA = { 12: 'Cruceta ↑', 13: 'Cruceta ↓', 14: 'Cruceta ←' } as const;
 const FIGURAS = { 0: '✕', 1: '○', 2: '□', 3: '△', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', ...CRUCETA } as const;
 const NOMBRES: Record<Marcas, Readonly<Record<(typeof BOTON)[BotonMando], string>>> = {
   'figuras-nuevo': { ...FIGURAS, 8: 'Crear', 9: 'Opciones' },

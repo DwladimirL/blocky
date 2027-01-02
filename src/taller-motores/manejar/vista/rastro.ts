@@ -2,6 +2,7 @@
 // y las chispas al raspar la baranda (soft particles y velocity-aligned sparks, todas en un solo dibujo). Vive en el mundo, así que también sale en los espejos.
 import * as THREE from 'three';
 import type { CarroEnPista } from '../carro';
+import type { CarroVisto } from '../repite';
 import { COSTADO_M, PIANO_M } from '../carro';
 import { ORILLA_M } from './terreno';
 import type { Mundo } from './mundo';
@@ -149,7 +150,7 @@ export class Rastro {
   private readonly D = new THREE.Vector3();
   private readonly L = new THREE.Vector3();
 
-  cuadro(dt: number, k: CarroEnPista): void {
+  cuadro(dt: number, k: CarroVisto): void {
     if (dt <= 0) return;
     const { P, D, L } = this;
     const [c, s] = [Math.cos(k.desvia), Math.sin(k.desvia)];
@@ -181,7 +182,7 @@ export class Rastro {
   }
 
   // — La lámina contra la baranda —
-  private raspar(dt: number, k: CarroEnPista): void {
+  private raspar(dt: number, k: CarroVisto): void {
     const lado = k.raspa || k.choque?.lado || 0;
     if (!lado) return void (this.debeChispas = 0);
     const v = k.vMs;

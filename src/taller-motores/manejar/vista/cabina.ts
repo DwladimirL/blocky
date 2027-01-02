@@ -2,9 +2,11 @@
 // maneja va a la izquierda. Inventada: no copia la de ningún carro.
 import * as THREE from 'three';
 import { V3, armador, bulto, costura, extruir, fundirPorMaterial, loft, rango, redondo, soltarGrupo, suave, tubo, type P3 } from './formas';
+import type { Jala } from '../pulso';
+import { Colgante } from './colgante';
 import { Guantes } from './guantes';
 import { CENTRAL, CENTRO, COLOR_LUZ, LUCES, anguloAguja, colorAguja, cuadroFijo, cuadroVivo, lucesDe, luzEn, mapaDe, pintarCentro, type Escala, type EstiloReloj, type Lectura, type Mapa } from './relojes';
-import { carbono, cuero, lienzo, tex } from './texturas';
+import { carbono, cuero, guante, lienzo, tex } from './texturas';
 
 /** Dónde va cada cosa. */
 export const VOLANTE = { x: 0.36, y: 0.857, z: 0.405, r: 0.181, inclina: 0.42 } as const;
@@ -23,6 +25,7 @@ const TRAJE: Record<EstiloReloj, { pintura: string; hilo: string }> = {
 export function materiales(estilo: EstiloReloj) {
   const { pintura, hilo } = TRAJE[estilo];
   const gr = cuero();
+  const tela = guante(hilo);
   const cb = carbono();
   cb.repeat.set(9, 9);
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, envMapIntensity: 0.32, ...o });
@@ -37,8 +40,8 @@ export function materiales(estilo: EstiloReloj) {
     aluOscuro: std({ color: '#5b6064', roughness: 0.38, metalness: 1, envMapIntensity: 0.6 }),
     carbono: new THREE.MeshPhysicalMaterial({ map: cb, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 0.42, side: THREE.DoubleSide }),
     hilo: std({ color: hilo, roughness: 0.8 }),
-    guante: std({ color: '#62666d', envMapIntensity: 0.5, roughness: 0.72, bumpMap: gr, bumpScale: 0.7 }),
-    placa: std({ color: new THREE.Color(hilo).lerp(new THREE.Color('#6a6e74'), 0.55), envMapIntensity: 0.4, roughness: 0.6 }),
+    guante: std({ map: tela.mapa, normalMap: tela.normal, envMapIntensity: 0.45, roughness: 0.8 }),
+    placa: std({ color: new THREE.Color(hilo).lerp(new THREE.Color('#33363b'), 0.8), envMapIntensity: 0.4, roughness: 0.6 }),
     tela: std({ color: '#2a2d33', roughness: 0.95 }),
     rojo: std({ color: '#c8261c', roughness: 0.6 }),
     fondo: std({ color: '#050506', roughness: 1, envMapIntensity: 0.05 }),
@@ -174,6 +177,7 @@ export class Cabina {
   private readonly gira: THREE.Group;
   private readonly levas: [THREE.Object3D, THREE.Object3D];
   private readonly guantes: Guantes;
+  private readonly colgante: Colgante;
   private readonly agujas: THREE.Object3D[] = [];
   private readonly luces: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly vivo = lienzo(1024, 512);
@@ -189,6 +193,7 @@ export class Cabina {
     const { grupo, forro, fuera, tablero } = this;
     grupo.add(forro, fuera, tablero);
     this.mapa = mapaDe(pista);
+    this.colgante = new Colgante(M);
     this.armarTablero();
     this.armarForro(espejos[1]!);
     this.armarFuera(espejos[0]!, espejos[2]!);
@@ -345,6 +350,9 @@ export class Cabina {
     for (let i = 0; i < P.count; i++) U.setXY(i, 0.5 + P.getX(i) / 0.232, 0.5 + P.getY(i) / 0.062);
     suelto(pon(luna, new THREE.MeshBasicMaterial({ map: atras }), rv)).position.z = -0.0173;
     pon(new THREE.CylinderGeometry(0.009, 0.013, 0.09, 20).rotateX(0.7), M.plastico, rv).position.set(0, 0.055, 0.035);
+    // Del pie del espejo, a la derecha de quien maneja: no tapa la pista de enfrente.
+    this.colgante.grupo.position.set(-0.012, 1.241, 0.487);
+    g.add(suelto(this.colgante.grupo));
     // Las puertas.
     for (const s of [1, -1]) {
       const orilla = (z: number) => 0.9 + 0.008 * Math.sin(z * 2);
@@ -423,10 +431,12 @@ export class Cabina {
   }
 
   /** `giro`: lo que va girado el volante, en radianes, positivo a la izquierda. */
-  cuadro(dtS: number, giro: number, d: Lectura): void {
+  cuadro(dtS: number, giro: number, d: Lectura, jala: Omit<Jala, 'giro'> & { cuesta: number; giraRadS: number; cuelga: boolean }): void {
     // Quien maneja mira hacia Z: girar a la izquierda es a favor de su Z negativa.
     this.gira.rotation.z = -giro;
-    this.guantes.cuadro(dtS, giro);
+    this.guantes.cuadro(dtS, giro, jala);
+    this.colgante.grupo.visible = jala.cuelga;
+    if (jala.cuelga) this.colgante.cuadro(dtS, { ...jala, carga: 1 + jala.brincoG }, jala.cuanto);
     this.levas.forEach((l, i) => {
       this.toca[i] = Math.max(0, this.toca[i]! - dtS * 6);
       l.rotation.y = (i ? 1 : -1) * -0.1 * Math.sin(this.toca[i]! * Math.PI);
