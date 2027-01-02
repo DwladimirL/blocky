@@ -36,6 +36,8 @@ export interface EstadoCamino {
   golpe?: number;
   /** Lo que está por pasar junto al carro: cada cosa, en un solo aviso. */
   pasan?: readonly PorPasar[];
+  /** Las franjas que está por pisar: en cuántos segundos cada una, en un solo aviso. */
+  franjas?: readonly number[];
   /** El empujón que entró de golpe en este aviso, de 0 a 1, y lo gastado del asfalto: 1 es nuevo. */
   patada?: number;
   gastado?: number;
@@ -60,6 +62,8 @@ export interface EstadoCamino {
 export const CAMINO_QUIETO: EstadoCamino = { camara: 'atras', sM: 0, xM: 0, velMs: 0, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, ladoG: 0, motor: 1, llantas: 1, lugar: 1 };
 
 const TRAMO = 128;
+/** Lo que golpea una franja de pintura, contra una junta del piso. */
+const PINTURA = 0.42;
 /** Entrando a un lugar con eco, el sonido todavía se escapa por la boca: hasta estos metros adentro no suena entero. */
 const BOCA_M = 14;
 /** Lo que queda de la cabina con las ventanas abajo: casi todo lo que rebota se sale. */
@@ -136,6 +140,8 @@ export class SonidoCamino {
   private readonly aleja: SeAleja;
   private readonly pasa: VozPasa;
   private lugar: ClaveLugar | null = null;
+  /** Cuánto falta para pisar cada franja, en segundos. */
+  private franjas: number[] = [];
   private pega = 0;
   /** Lo que jalaba la curva hace un aviso. */
   private ladoAntes = 0;
@@ -196,6 +202,7 @@ export class SonidoCamino {
     this.ladoAntes = e.ladoG;
     this.carroceria.patada(e.patada ?? 0);
     this.pasa.fijar(e.velMs, e.piso === 'pasto', Math.sign(e.xM), e.camara === 'orilla' ? [] : (e.pasan ?? []));
+    for (const s of e.franjas ?? []) this.franjas.push(s);
     this.golpes.raspa(e.raspa ?? 0, e.velMs, sitio === 'tunel' ? 1 : 0);
     if (e.choque) this.golpes.pega(e.choque.fuerza, e.choque.lado);
     if (e.suena === 'hueso') this.golpes.cruje();
@@ -229,6 +236,13 @@ export class SonidoCamino {
     if (l.juntaCadaM !== null) {
       const junta = (s: number) => Math.floor((s - sitio.desdeM) / l.juntaCadaM!);
       if (junta(this.s) !== junta(antes)) this.llantas.junta();
+    }
+    if (this.franjas.length) {
+      for (let i = 0; i < this.franjas.length; i++) this.franjas[i]! -= dt;
+      if (this.franjas[0]! <= 0) {
+        this.franjas.shift();
+        this.llantas.junta(PINTURA);
+      }
     }
     const carro = carroEn(this.s, this.x);
     const oreja = orejaDe(m.camara, carro);

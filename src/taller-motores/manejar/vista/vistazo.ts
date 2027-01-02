@@ -99,6 +99,18 @@ export class Vistazo {
     this.cuadro.render(r);
   }
 
+  /** Deja compilado el paso de esa calidad y vuelve al suyo. */
+  ensayar(r: THREE.WebGLRenderer, copias: number): void {
+    const { paso } = this;
+    const eran = paso.defines.ORILLA;
+    if (!copias) return;
+    for (const n of [copias, eran]) {
+      paso.defines.ORILLA = n;
+      paso.needsUpdate = true;
+      this.cuadro.render(r);
+    }
+  }
+
   saltar(): void {
     this.salta = true;
   }

@@ -130,6 +130,7 @@ export function soltarGrupo(g: THREE.Object3D): void {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.geometry.dispose();
+    if (m instanceof THREE.InstancedMesh) m.dispose();
     for (const x of [m.material].flat()) x.dispose();
   });
 }

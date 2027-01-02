@@ -15,9 +15,11 @@ import { Afuera } from './afuera';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
+import { compilar, destapar, mezclasDeSombra } from './ensayo';
 import { CarroFantasma } from './fantasma';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
 import { PARABRISAS, Parabrisas } from './parabrisas';
+import { soltarGrupo } from './formas';
 import { Parpados } from './parpados';
 import { Rastro } from './rastro';
 import type { Escala, Lectura } from './relojes';
@@ -131,6 +133,8 @@ export interface CuadroManejo {
   enfoque: number;
   /** Si del espejo cuelga algo. */
   colgante: boolean;
+  /** Las franjas antes de cada curva. */
+  franjas: boolean;
   /** «Moriste»: lo que se le va la vista; `null` si está despierto. */
   desmayo?: Vista | null;
   /** Por dónde va el carro de la mejor vuelta, y a cuántos metros está la raya; `null`, no se ve. */
@@ -188,6 +192,7 @@ export class Dibujo {
   private van = 0;
   private cualEspejo = 0;
   private escribe = 0;
+  private tocaCentro = false;
   private luz = 1;
   private readonly solVe = new THREE.Vector3();
   private hayVidrio = false;
@@ -200,7 +205,7 @@ export class Dibujo {
   private campo: number = CAMPO.quieto;
   private modo: Modo | null = null;
 
-  constructor(private readonly p: Prestamo, private readonly mundo: Mundo, private readonly pista: Pista, readonly escala: Escala, radioRuedaM: number) {
+  constructor(private readonly p: Prestamo, private readonly mundo: Mundo, private readonly pista: Pista, public escala: Escala, radioRuedaM: number) {
     this.M = materiales(escala.estilo);
     this.cabina = new Cabina(escala, this.M, pista, this.espejos.map((e) => e.t.texture));
     this.chasis = new Chasis(radioRuedaM);
@@ -224,6 +229,13 @@ export class Dibujo {
     this.ojo.rotation.order = this.ojoCabina.rotation.order = 'YXZ';
     this.sitioMotor.add(p.motor);
     this.acomodarMotor();
+  }
+
+  /** La velocidad, en otra unidad: los relojes y los letreros de la orilla. */
+  conEscala(e: Escala): void {
+    if (e.unidad !== this.escala.unidad) this.cabina.conEscala(e);
+    this.escala = e;
+    this.mundo.senales?.enUnidad(e.unidad);
   }
 
   /** El motor, centrado entre los largueros y a su tamaño; si es enorme, encogido hasta que quepa. */
@@ -290,6 +302,70 @@ export class Dibujo {
     this.hayPrevia = false;
   }
 
+  /** Dibuja una vez, en un punto, todo lo que puede salir en la vuelta: el camino entero con sus sombras, la cabina y el motor con sus llamas, y los acabados de cada calidad. Después nada se prepara a media recta. */
+  async ensayar(dice: (v: number) => void, sigue: () => boolean): Promise<void> {
+    const { mundo, camara, dentro, escena, final } = this;
+    const { renderer: r } = this.p;
+    const respira = async (v: number) => {
+      dice(v);
+      await new Promise((ya) => setTimeout(ya, 0));
+      return sigue();
+    };
+    if (!this.rt) return;
+    if (!this.porFuera) (this.porFuera = new Afuera(mundo, this.M.pintura.color)).ver(false);
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    await compilar(r, mundo.escena, camara, this.rt);
+    if (!(await respira(0.3))) return;
+    await compilar(r, escena, dentro, null);
+    if (!(await respira(0.5))) return;
+    // Compilar no alcanza: hasta que se dibuja, la tarjeta no termina de armar el programa ni recibe la geometría.
+    const capas = camara.layers.mask;
+    camara.layers.enableAll();
+    const sombras = [mundo.escena, escena].map((e) => {
+      const g = mezclasDeSombra(e);
+      e.add(g);
+      return g;
+    });
+    const tapar = [destapar(mundo.escena), destapar(escena)];
+    const partes = mundo.porPartes();
+    let va = true;
+    for (let i = 0; i < partes && va; i++) {
+      mundo.soloParte(i);
+      r.shadowMap.needsUpdate = true;
+      this.rt.viewport.set(0, 0, 1, 1);
+      r.setRenderTarget(this.rt);
+      r.render(mundo.escena, camara);
+      va = await respira(0.5 + (0.3 * (i + 1)) / partes);
+    }
+    if (va) {
+      r.setRenderTarget(null);
+      r.setViewport(0, 0, 1, 1);
+      r.shadowMap.needsUpdate = true;
+      r.render(escena, dentro);
+    }
+    tapar.forEach((f) => f());
+    for (const g of sombras) {
+      g.removeFromParent();
+      soltarGrupo(g);
+    }
+    camara.layers.mask = capas;
+    const eran = { ...final.defines };
+    for (const [i, { corrido, orilla }] of NIVELES.entries()) {
+      if (!va || !(va = await respira(0.85 + 0.05 * i))) return;
+      r.setViewport(0, 0, 1, 1);
+      for (const mas of [{ VIDRIO: 1 }, {}, { AFUERA: 1 }]) {
+        final.defines = { CORRIDO: corrido, ...mas };
+        final.needsUpdate = true;
+        this.cuadroEntero.render(r);
+      }
+      this.vistazo.ensayar(r, orilla);
+      final.defines = { ...eran };
+      final.needsUpdate = true;
+      r.setViewport(0, 0, this.medida.x, this.medida.y);
+    }
+    this.hayPrevia = false;
+  }
+
   // — Dónde va el carro —
   private readonly T = new THREE.Vector3();
   private readonly L = new THREE.Vector3();
@@ -321,7 +397,7 @@ export class Dibujo {
       ojo.rotation.set(-0.06 - c.baja, Math.PI + c.mira * 0.5, c.ladea);
     } else {
       const sin = d.modo === 'desnuda';
-      ojo.position.set(OJO.x + c.x, OJO.y + c.y + (sin ? 0.075 : 0), OJO.z + c.z - atrasM(this.medida.x / this.medida.y));
+      ojo.position.set(OJO.x + c.x, OJO.y + c.y + (sin ? 0.03 : 0), OJO.z + c.z - atrasM(this.medida.x / this.medida.y));
       ojo.rotation.set((sin ? -0.17 : -0.1) - c.baja, Math.PI + c.mira, c.ladea);
     }
     ojo.updateMatrix();
@@ -423,14 +499,18 @@ rueda: [v, traba ? v * (1 - k.traba) : v + (k.marcha.atras ? -1 : 1) * k.marcha.
     this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado, cuesta: k.punto.cuesta, choque: dt > 0 ? k.choque : null }, d.movimiento);
     this.ponerCarro(k);
     this.rastro.cuadro(dt, k);
+    mundo.franjas?.cuadro(v, d.franjas);
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
     cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura, { ladoG: k.ladoG, ejeG, brincoG: k.carga - 1, cuesta: this.pista.punto(k.sM).cuesta, giraRadS: k.giraRadS, cuanto: d.movimiento, cuelga: d.colgante });
     if (!fuera && (this.escribe -= dt) <= 0) {
-      this.escribe = 0.09;
-      const q = this.pista.punto(k.sM);
-      cabina.escribir(d.lectura, { x: q.x, z: q.z, ladoG: k.ladoG, ejeG });
+      // Los relojes y la pantalla del centro, en cuadros distintos: mandar las dos imágenes juntas se nota.
+      this.escribe = 0.045;
+      if ((this.tocaCentro = !this.tocaCentro)) {
+        const q = this.pista.punto(k.sM);
+        cabina.ubicar({ x: q.x, z: q.z, ladoG: k.ladoG, ejeG });
+      } else cabina.escribir(d.lectura);
     }
     if (d.modo !== 'completa') {
       const hunde = [1, -1].map((l) => this.pista.bacheM(k.sM + 1.35, k.xM + l * 0.79) - k.altoM - k.peso.cabeceo * 1.38 - l * k.peso.ladeo * 0.79) as [number, number];
@@ -468,13 +548,14 @@ rueda: [v, traba ? v * (1 - k.traba) : v + (k.marcha.atras ? -1 : 1) * k.marcha.
     this.luz += (pega - this.luz) * Math.min(1, dt * Math.max(6, v * 1.1));
     r.toneMappingExposure = this.pupila.avanzar(dt, this.luz);
     if (d.movimiento > 0) mundo.hora.value += dt;
-    r.shadowMap.needsUpdate = mundo.acercar(carroV, this.T);
+    // Las sombras del camino, un espejo y la sombra de la cabina son lo que más cuesta: nunca dos en el mismo cuadro, o ese cuadro llega tarde.
+    let pesado = (r.shadowMap.needsUpdate = mundo.acercar(carroV, this.T));
     const cubierto = this.pista.en(k.sM).lugar === 'tunel' ? 0.3 : 1;
     this.escena.environmentIntensity += (cubierto - this.escena.environmentIntensity) * Math.min(1, dt * 5);
     if (fuera) this.ponerAfuera(dt, k, this.escena.environmentIntensity);
     const q = NIVELES[this.nivel]!;
     // Al empezar, los tres de una vez: un espejo negro se nota.
-    for (let i = this.van ? 2 : 0; d.modo === 'completa' && !fuera && this.van % q.espejos === 0 && i < 3; i++) {
+    for (let i = this.van ? 2 : 0; d.modo === 'completa' && !fuera && (!this.van || (!pesado && this.van % q.espejos === 0)) && i < 3; i++) {
       // Uno a la vez: en un espejo no se nota que va un poco atrasado. Desde el cofre no se ve el del centro.
       this.cualEspejo = (this.cualEspejo + (d.lado === 'cofre' ? 2 : 1)) % 3;
       if (d.lado === 'cofre' && this.cualEspejo === 1) this.cualEspejo = 0;
@@ -483,6 +564,7 @@ rueda: [v, traba ? v * (1 - k.traba) : v + (k.marcha.atras ? -1 : 1) * k.marcha.
       e.c.updateMatrixWorld(true);
       r.setRenderTarget(e.t);
       r.render(mundo.escena, e.c);
+      if (this.van) pesado = true;
     }
     const [w, h] = [this.rt.width, this.rt.height].map((n) => Math.max(2, Math.round(n * this.parte))) as [number, number];
     this.rt.viewport.set(0, 0, w, h);
@@ -522,7 +604,7 @@ rueda: [v, traba ? v * (1 - k.traba) : v + (k.marcha.atras ? -1 : 1) * k.marcha.
     this.escena.environmentRotation.setFromRotationMatrix(M2.extractRotation(marco).transpose().multiply(M3.makeRotationY(GIRA_CIELO)));
     r.autoClear = false;
     if (!fuera) {
-      r.shadowMap.needsUpdate = this.van % (this.nivel > 1 ? 3 : 2) === 0 && this.cambiaSombra(solVe, d.modo);
+      r.shadowMap.needsUpdate = (!this.van || (!pesado && this.van % (this.nivel > 1 ? 3 : 2) === 1)) && this.cambiaSombra(solVe, d.modo);
       r.clearDepth();
       r.render(this.escena, dentro);
     }

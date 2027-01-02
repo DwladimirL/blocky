@@ -3,6 +3,7 @@ import { AYUDAS, COLAS, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlan
 import { CARROS, type ClaveCarro } from './carros';
 import { GUIAS, type ClaveGuia } from './guia';
 import { ORDEN_MANEJOS, type ModoManejo } from './modos';
+import type { Unidad } from './unidades';
 import type { Calidad } from './vista/dibujo';
 
 export type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
@@ -26,6 +27,10 @@ export interface AjustesManejar {
   cola: ClaveCola;
   automatica: boolean;
   guia: ClaveGuia;
+  /** Franjas pintadas antes de cada curva, que se ponen rojas si vienes muy rápido, y su golpeteo. */
+  franjas: boolean;
+  /** En qué se lee la velocidad. */
+  unidad: Unidad;
   calidad: Calidad;
   /** Lo que se mueve la cabeza. */
   movimiento: 'todo' | 'poco' | 'nada';
@@ -53,7 +58,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', enfoque: 1, moriste: true, fantasma: true, cuenta: true, colgante: true, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, palanca: 1, gasMando: 1, frenoMando: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', franjas: true, unidad: 'kmh', calidad: 'auto', movimiento: 'todo', enfoque: 1, moriste: true, fantasma: true, cuenta: true, colgante: true, vibra: true, gatillos: false, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -81,6 +86,8 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     cola: uno(v.cola, Object.keys(COLAS) as ClaveCola[], n.cola),
     automatica: v.automatica !== false,
     guia: uno(v.guia, Object.keys(GUIAS) as ClaveGuia[], n.guia),
+    franjas: v.franjas !== false,
+    unidad: uno(v.unidad, ['kmh', 'mph'], n.unidad),
     calidad: uno(v.calidad, CALIDADES, n.calidad),
     movimiento: uno(v.movimiento, ['todo', 'poco', 'nada'], n.movimiento),
     enfoque: fuerte(v.enfoque, n.enfoque),

@@ -176,11 +176,12 @@ export class VozLlantas {
   }
 
   /** Las de adelante pisan una junta; las de atrás la pisan al recorrer lo que hay entre ejes: más rápido, más juntos los dos golpes. */
-  junta(): void {
+  junta(cuanto = 1): void {
     const v = this.e.velMs;
     if (v < 1) return;
-    this.pega(Math.min(1.3, v / 28));
-    this.fuerzaAtras = Math.min(1.3, v / 28) * 0.9;
+    const f = cuanto * Math.min(1.3, v / 28);
+    this.pega(f);
+    this.fuerzaAtras = f * 0.9;
     this.esperaAtras = Math.round((BATALLA_M / v) * this.fs);
   }
   /** La suspensión recibe un bache, de 0 a 1. */

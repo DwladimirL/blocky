@@ -4,6 +4,7 @@ import { llevaCompresor, llevaTurbo, type ConfigMotor } from '../../modelo';
 import { HP_POR_KW, type ResultadoMotor } from '../../calculo';
 import { resisteN } from '../../tren-motriz';
 import { diceAgarre } from '../despeja';
+import { UNIDADES, leida, type Unidad } from '../unidades';
 import { lienzo } from './texturas';
 
 export type EstiloReloj = 'clasico' | 'americano' | 'aluminio';
@@ -18,7 +19,10 @@ export interface Escala {
   /** Lo más que corre con este motor y esta caja, y hasta dónde marca. */
   topeKmh: number;
   kmhMax: number;
-  kmhPaso: number;
+  /** En qué se lee, y lo último y el paso de los números de esa cara. */
+  unidad: Unidad;
+  velMax: number;
+  velPaso: number;
   /** Presión que alcanza el turbo o el compresor, en bar; 0 si no lleva. */
   bar: number;
   soplador: 'turbo' | 'compresor';
@@ -37,11 +41,14 @@ export function topeMs(c: ConfigMotor, r: ResultadoMotor): number {
 
 const sube = (v: number, paso: number) => Math.ceil(v / paso - 1e-9) * paso;
 
-export function escalaDe(c: ConfigMotor, r: ResultadoMotor): Escala {
+export function escalaDe(c: ConfigMotor, r: ResultadoMotor, unidad: Unidad = 'kmh'): Escala {
   const corte = c.rpmCorte;
   const rpmPaso = corte > 12500 ? 2 : corte < 1600 ? 0.2 : corte < 3400 ? 0.5 : 1;
-  const topeKmh = topeMs(c, r) * 3.6;
-  const kmhPaso = topeKmh * 1.04 > 400 ? 40 : topeKmh < 130 ? 10 : 20;
+  const tope = topeMs(c, r);
+  const topeKmh = tope * 3.6;
+  const lee = leida(tope, unidad);
+  const velPaso = lee * 1.04 > 400 ? 40 : lee < 130 ? 10 : 20;
+  const velMax = Math.max(6 * velPaso, sube(lee * 1.04, 2 * velPaso));
   const bar = llevaTurbo(c) || llevaCompresor(c) ? Math.max(0, ...r.curva.map((p) => p.presionBar)) : 0;
   return {
     corte,
@@ -49,8 +56,10 @@ export function escalaDe(c: ConfigMotor, r: ResultadoMotor): Escala {
     rpmMax: sube((corte * 1.055) / 1000, rpmPaso),
     rpmPaso,
     topeKmh,
-    kmhMax: Math.max(6 * kmhPaso, sube(topeKmh * 1.04, 2 * kmhPaso)),
-    kmhPaso,
+    kmhMax: velMax / UNIDADES[unidad].porKmh,
+    unidad,
+    velMax,
+    velPaso,
     bar,
     soplador: llevaTurbo(c) ? 'turbo' : 'compresor',
     estilo: bar > 0 || r.potenciaKW * HP_POR_KW > 900 ? 'americano' : corte >= 8000 ? 'aluminio' : 'clasico',
@@ -171,7 +180,7 @@ export function cuadroFijo(H: number, e: Escala): HTMLCanvasElement {
     x.fillRect(0, 0, 2 * H, H);
     const R = H * CENTRO.radio;
     cara(x, H * CENTRO.izq, H * CENTRO.y, R, e.estilo, { max: e.rpmMax, paso: e.rpmPaso, mini: 10, salta: 1, rojo: e.corte / 1000, ambar: e.potenciaRpm / 1000, rotulo: '1/min × 1000', letra: e.rpmMax / e.rpmPaso > 9 ? 0.16 : 0.2 });
-    cara(x, H * CENTRO.der, H * CENTRO.y, R, e.estilo, { max: e.kmhMax, paso: e.kmhPaso, mini: 4, salta: 2, rotulo: 'km/h', letra: 0.15 });
+    cara(x, H * CENTRO.der, H * CENTRO.y, R, e.estilo, { max: e.velMax, paso: e.velPaso, mini: 4, salta: 2, rotulo: UNIDADES[e.unidad].nombre, letra: 0.15 });
     for (let i = 0; i < LUCES; i++) {
       const [a, b] = luzEn(i);
       x.fillStyle = '#1d2124';
@@ -223,8 +232,8 @@ export function cuadroVivo(x: Lapiz, H: number, e: Escala, d: Lectura): void {
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   dice(d.marcha, H * CENTRO.izq, y + R * 0.56, F('600', R * 0.46), d.rpm > e.potenciaRpm ? '#ff5a48' : undefined);
-  dice(String(Math.round(d.kmh)), H * CENTRO.der, y + R * 0.47, F('600', R * 0.45));
-  dice('km/h', H * CENTRO.der, y + R * 0.74, F('500', R * 0.095), undefined, 0.65);
+  dice(String(Math.round(d.kmh * UNIDADES[e.unidad].porKmh)), H * CENTRO.der, y + R * 0.47, F('600', R * 0.45));
+  dice(UNIDADES[e.unidad].nombre, H * CENTRO.der, y + R * 0.74, F('500', R * 0.095), undefined, 0.65);
   x.textBaseline = 'alphabetic';
   const g = H * 0.105;
   if (e.bar) chico(x, H, H * 0.345, g, { v: Math.max(0, d.bar), max: e.bar * 1.2, rotulo: `bar de ${e.soplador === 'turbo' ? 'turbo' : 'soplo'}`, texto: coma(Math.max(0, d.bar), 1), color: '#5fc4ff', caliente: e.bar * 1.02 });

@@ -2,7 +2,7 @@
 // debajo al salirse, y el golpe de presión en los oídos al entrar a un túnel (pressure pop). Afinado por espectro, no a oído. Puro.
 import { Estado, paraEstado } from '../filtros';
 import { Ruido } from './adentro';
-import type { ClaseOrilla, EnLaOrilla } from './orilla';
+import type { ClaseOrilla, EnLaOrilla, Franja } from './orilla';
 
 /** Una cosa que está por pasar junto al carro. */
 export interface PorPasar {
@@ -18,13 +18,47 @@ export interface PorPasar {
 }
 
 /** Cuánto sopla cada cosa pegada al carro, y en qué nota. */
-const SOPLA: Record<ClaseOrilla, { fuerza: number; hz: number }> = { poste: { fuerza: 0.5, hz: 1250 }, letrero: { fuerza: 0.85, hz: 760 }, flecha: { fuerza: 0.72, hz: 880 }, arco: { fuerza: 1, hz: 360 } };
+const SOPLA: Record<ClaseOrilla, { fuerza: number; hz: number }> = { poste: { fuerza: 0.5, hz: 1250 }, letrero: { fuerza: 0.85, hz: 760 }, consejo: { fuerza: 0.85, hz: 700 }, flecha: { fuerza: 0.72, hz: 880 }, arco: { fuerza: 1, hz: 360 } };
 /** Con cuántos segundos de anticipación se avisa: el soplo empieza antes de que la cosa llegue al lado. */
 const AVISA_S = 0.28;
 /** Por dónde pasa un arco, en metros sobre la cabeza. */
 const ARCO_M = 3.4;
 /** Debajo de esto, en m/s, nada sopla al pasar. */
 const DESDE_MS = 7;
+
+/** Las cosas que quedan entre dos metros de recorrido, aunque en medio se cierre la vuelta. Vienen en orden de pista; `f` recibe cada una y los metros recorridos donde está. */
+function cruza<T extends { sM: number }>(cosas: readonly T[], largoM: number, de: number, hasta: number, f: (c: T, enM: number) => void): void {
+  const vuelta = Math.floor(de / largoM) * largoM;
+  for (const d of [vuelta, vuelta + largoM]) {
+    if (d > hasta) break;
+    // La primera que no queda atrás.
+    let [a, b] = [0, cosas.length];
+    while (a < b) {
+      const m = (a + b) >> 1;
+      if (cosas[m]!.sM < de - d) a = m + 1;
+      else b = m;
+    }
+    for (; a < cosas.length && cosas[a]!.sM + d < hasta; a++) f(cosas[a]!, cosas[a]!.sM + d);
+  }
+}
+
+/** Con cuánto se avisa de una franja, y a cuántos metros del centro van las ruedas de adelante. */
+const PISA = { avisaS: 0.1, ejeM: 1.38 } as const;
+/** Va mirando qué franja pintada sigue: dice en cuántos segundos la pisan las ruedas de adelante, una sola vez por cada una. */
+export class PisaFranjas {
+  private va = NaN;
+  constructor(private readonly cosas: readonly Franja[], private readonly largoM: number) {}
+  mira(sM: number, velMs: number): number[] {
+    const aqui = sM + PISA.ejeM;
+    const hasta = aqui + velMs * PISA.avisaS;
+    if (!(this.va <= hasta + 1) || hasta - this.va > 40) this.va = hasta;
+    if (velMs < 2 || hasta <= this.va) return [];
+    const l: number[] = [];
+    cruza(this.cosas, this.largoM, this.va, hasta, (_, en) => l.push(Math.max(0, (en - aqui) / velMs)));
+    this.va = hasta;
+    return l;
+  }
+}
 
 /** Va mirando qué cosa de la orilla sigue y avisa de cada una, una sola vez. Trabaja fuera del sonido. */
 export class Vecindad {
@@ -37,31 +71,14 @@ export class Vecindad {
     // De reversa, parado o puesto en otro sitio: lo que quedó en medio no pasó a su lado.
     if (!(this.va <= hasta + 1) || hasta - this.va > 40) this.va = hasta;
     if (velMs < DESDE_MS || hasta <= this.va) return [];
-    const { largoM: L, cosas } = this;
     const l: PorPasar[] = [];
-    const vuelta = Math.floor(this.va / L) * L;
-    for (const d of [vuelta, vuelta + L]) {
-      if (d > hasta) break;
-      for (let i = this.desde(this.va - d); i < cosas.length && cosas[i]!.sM + d < hasta; i++) {
-        const c = cosas[i]!;
-        const lejos = c.clase === 'arco' ? ARCO_M : Math.max(1, Math.abs(c.xM - xM));
-        const { fuerza, hz } = SOPLA[c.clase];
-        l.push({ lado: c.clase === 'arco' ? 0 : Math.sign(c.xM - xM), fuerza: fuerza * Math.min(1, 2.6 / lejos), enS: (c.sM + d - sM) / velMs, duraS: Math.min(0.3, Math.max(0.05, (1.5 * lejos) / velMs)), hz });
-      }
-    }
+    cruza(this.cosas, this.largoM, this.va, hasta, (c, en) => {
+      const lejos = c.clase === 'arco' ? ARCO_M : Math.max(1, Math.abs(c.xM - xM));
+      const { fuerza, hz } = SOPLA[c.clase];
+      l.push({ lado: c.clase === 'arco' ? 0 : Math.sign(c.xM - xM), fuerza: fuerza * Math.min(1, 2.6 / lejos), enS: (en - sM) / velMs, duraS: Math.min(0.3, Math.max(0.05, (1.5 * lejos) / velMs)), hz });
+    });
     this.va = hasta;
     return l;
-  }
-
-  /** La primera cosa que no queda atrás de `s`. */
-  private desde(s: number): number {
-    let [a, b] = [0, this.cosas.length];
-    while (a < b) {
-      const m = (a + b) >> 1;
-      if (this.cosas[m]!.sM < s) a = m + 1;
-      else b = m;
-    }
-    return a;
   }
 }
 

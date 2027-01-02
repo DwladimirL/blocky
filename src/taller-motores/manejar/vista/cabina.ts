@@ -3,14 +3,15 @@
 import * as THREE from 'three';
 import { V3, armador, bulto, costura, extruir, fundirPorMaterial, loft, rango, redondo, soltarGrupo, suave, tubo, type P3 } from './formas';
 import type { Jala } from '../pulso';
+import { UNIDADES } from '../unidades';
 import { Colgante } from './colgante';
 import { Guantes } from './guantes';
 import { CENTRAL, CENTRO, COLOR_LUZ, LUCES, anguloAguja, colorAguja, cuadroFijo, cuadroVivo, lucesDe, luzEn, mapaDe, pintarCentro, type Escala, type EstiloReloj, type Lectura, type Mapa } from './relojes';
 import { carbono, cuero, guante, lienzo, tex } from './texturas';
 
 /** Dónde va cada cosa. */
-export const VOLANTE = { x: 0.36, y: 0.857, z: 0.405, r: 0.181, inclina: 0.42 } as const;
-export const OJO = V3(0.36, 1.15, -0.02);
+export const VOLANTE = { x: 0.36, y: 0.879, z: 0.405, r: 0.181, inclina: 0.42 } as const;
+export const OJO = V3(0.36, 1.195, -0.02);
 const CUADRO = { y: 0.846, z: 0.735, inclina: 0.33, ancho: 0.338, alto: 0.169 } as const;
 /** El centro de los relojes, en el carro. */
 export const EN_RELOJES = V3(VOLANTE.x, CUADRO.y, CUADRO.z);
@@ -161,11 +162,11 @@ function volante(M: Materiales): { eje: THREE.Group; gira: THREE.Group; levas: [
   return { eje, gira: g, levas };
 }
 
-/** El cofre: dos lomos, sus orillas altas y la caída de adelante. */
+/** El cofre: dos lomos, sus orillas altas y la caída de adelante. Cae lo bastante para que se vea el asfalto desde 7 m: de ahí para acá es donde más corre, y donde más se siente la velocidad. */
 export function altoCofre(x: number, z: number): number {
   const t = (z - 1.24) / 1.36;
   const a = Math.abs(x);
-  return 0.945 - 0.012 * t - 0.115 * t * t - 0.9 * Math.max(0, t - 0.86) ** 1.5 - 0.03 * (a / 0.8) ** 2 + 0.03 * bulto(a, 0.3, 0.15) * suave(-0.05, 0.12, t) * (1 - 0.6 * t) + 0.042 * bulto(a, 0.74, 0.16) * suave(0.02, 0.3, t);
+  return 0.945 - 0.012 * t - 0.05 * suave(0, 0.42, t) - 0.115 * t * t - 0.9 * Math.max(0, t - 0.86) ** 1.5 - 0.03 * (a / 0.8) ** 2 + 0.03 * bulto(a, 0.3, 0.15) * suave(-0.05, 0.12, t) * (1 - 0.6 * t) + 0.042 * bulto(a, 0.74, 0.16) * suave(0.02, 0.3, t);
 }
 
 export class Cabina {
@@ -184,12 +185,14 @@ export class Cabina {
   private readonly tVivo = tex(this.vivo, true, false);
   private readonly central = lienzo(CENTRAL.w, CENTRAL.h);
   private readonly tCentral = tex(this.central, true, false);
+  /** Las caras con sus números: solo cambian si se lee en otra unidad. */
+  private tFija!: THREE.CanvasTexture;
   private readonly mapa: Mapa;
   private antes = '';
   private toca: [number, number] = [0, 0];
 
   /** `espejos`: las imágenes de atrás, en orden izquierdo, centro y derecho. */
-  constructor(readonly escala: Escala, readonly M: Materiales, pista: Parameters<typeof mapaDe>[0], espejos: readonly THREE.Texture[]) {
+  constructor(private escala: Escala, readonly M: Materiales, pista: Parameters<typeof mapaDe>[0], espejos: readonly THREE.Texture[]) {
     const { grupo, forro, fuera, tablero } = this;
     grupo.add(forro, fuera, tablero);
     this.mapa = mapaDe(pista);
@@ -220,7 +223,7 @@ export class Cabina {
     marco.holes.push(new THREE.Path(redondo(0.332, 0.16, 0.053).getPoints(16).reverse()));
     pon(extruir(marco, 0.03, 0.005, 4), M.plastico).position.z = -0.008;
     const { ancho: W, alto: H } = CUADRO;
-    const fija = tex(cuadroFijo(1024, e), true, false);
+    const fija = (this.tFija = tex(cuadroFijo(1024, e), true, false));
     fija.anisotropy = 16;
     const plano = new THREE.PlaneGeometry(W, H).rotateY(Math.PI);
     suelto(pon(plano, pantalla(fija)));
@@ -325,7 +328,7 @@ export class Cabina {
     pon(new THREE.SphereGeometry(0.026, 28, 20).scale(0.85, 1.15, 1), M.pielLisa).position.set(0.01, 0.642, 0.31);
     // Postes, marco del parabrisas y techo.
     for (const s of [1, -1]) {
-      const c = new THREE.CatmullRomCurve3(([[0.755, 0.86, 1.2], [0.735, 1.02, 0.98], [0.695, 1.2, 0.68], [0.65, 1.33, 0.4], [0.62, 1.375, 0.12]] as const).map(([x, y, z]) => V3(x * s, y, z)));
+      const c = new THREE.CatmullRomCurve3(([[0.755, 0.86, 1.2], [0.735, 1.02, 0.98], [0.695, 1.225, 0.68], [0.65, 1.372, 0.4], [0.62, 1.42, 0.12]] as const).map(([x, y, z]) => V3(x * s, y, z)));
       pon(loft(rango(0, 1, 26).map((t) => {
         const p = c.getPoint(t);
         const a = 0.042 - 0.01 * t;
@@ -335,12 +338,12 @@ export class Cabina {
     }
     pon(loft(rango(0.7, -0.7, 20).map((x): P3[] => {
       const b = 0.02 * (x / 0.7) ** 2;
-      return [[x, 1.35 - b, 0.42], [x, 1.342 - b, 0.4], [x, 1.345 - b, 0.3], [x, 1.365 - b, -0.3], [x, 1.35, -1]];
+      return [[x, 1.395 - b, 0.42], [x, 1.387 - b, 0.4], [x, 1.39 - b, 0.3], [x, 1.41 - b, -0.3], [x, 1.395, -1]];
     }), [4, 4], true), M.ante);
     // Retrovisor.
     const rv = new THREE.Group();
     // Un espejo apunta a la mitad entre los ojos de quien maneja y lo que refleja: el vidrio de atrás.
-    rv.position.set(0.03, 1.264, 0.475);
+    rv.position.set(0.03, 1.312, 0.475);
     rv.rotation.set(-0.1, -0.3, 0, 'YXZ');
     rv.scale.setScalar(0.9);
     g.add(rv);
@@ -351,7 +354,7 @@ export class Cabina {
     suelto(pon(luna, new THREE.MeshBasicMaterial({ map: atras }), rv)).position.z = -0.0173;
     pon(new THREE.CylinderGeometry(0.009, 0.013, 0.09, 20).rotateX(0.7), M.plastico, rv).position.set(0, 0.055, 0.035);
     // Del pie del espejo, a la derecha de quien maneja: no tapa la pista de enfrente.
-    this.colgante.grupo.position.set(-0.012, 1.241, 0.487);
+    this.colgante.grupo.position.set(-0.012, 1.289, 0.487);
     g.add(suelto(this.colgante.grupo));
     // Las puertas.
     for (const s of [1, -1]) {
@@ -448,14 +451,26 @@ export class Cabina {
     this.luces.forEach((l, i) => (l.visible = i < n));
   }
 
+  /** Los mismos relojes, leídos en otra unidad. */
+  conEscala(e: Escala): void {
+    this.escala = e;
+    this.antes = '';
+    (this.tFija.image as HTMLCanvasElement).getContext('2d')!.drawImage(cuadroFijo(1024, e), 0, 0);
+    this.tFija.needsUpdate = true;
+  }
+
   /** Lo escrito, que no hace falta cambiar en cada cuadro: mandarlo a la tarjeta cuesta. */
-  escribir(d: Lectura, aqui: { x: number; z: number; ladoG: number; ejeG: number }): void {
-    const dice = [d.marcha, Math.round(d.kmh), d.rpm > this.escala.potenciaRpm, d.bar.toFixed(1), Math.round(d.agarre / 2), Math.round(d.aceiteC), Math.round(d.aguaC)].join();
+  escribir(d: Lectura): void {
+    const dice = [d.marcha, Math.round(d.kmh * UNIDADES[this.escala.unidad].porKmh), d.rpm > this.escala.potenciaRpm, d.bar.toFixed(1), Math.round(d.agarre / 2), Math.round(d.aceiteC), Math.round(d.aguaC)].join();
     if (dice !== this.antes) {
       this.antes = dice;
       cuadroVivo(this.vivo.getContext('2d')!, 512, this.escala, d);
       this.tVivo.needsUpdate = true;
     }
+  }
+
+  /** La pantalla del centro: por dónde va y cuánto jala. */
+  ubicar(aqui: { x: number; z: number; ladoG: number; ejeG: number }): void {
     if (!this.forro.visible) return;
     pintarCentro(this.central.getContext('2d')!, this.mapa, aqui);
     this.tCentral.needsUpdate = true;
